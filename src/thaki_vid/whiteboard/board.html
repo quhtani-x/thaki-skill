@@ -1,0 +1,540 @@
+<!doctype html>
+<!-- Whiteboard board. Contract: init(plan, clock) builds the whole lesson as one continuous
+     board, and setTime(t) sets every pixel from t alone, so frames are deterministic and the
+     renderer can skip capturing the stretches where nothing moves. -->
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Kalam:wght@400;700&family=Patrick+Hand&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="vendor/katex.min.css">
+<script src="vendor/katex.min.js"></script>
+<style>
+:root{
+  --paper:#fbfaf6; --dot:#dedad0; --ink:#1f2933; --muted:#7d848a; --title:#12805c;
+  --blue:#1f5fcf; --green:#12805c; --red:#d2452f; --hl:rgba(253,224,120,.75); --hl-blue:rgba(170,200,245,.6);
+  --line:#e2ddd2; --card:#ffffff;
+  --mono:"JetBrains Mono", "Menlo", monospace; --code-kw:#7c3aed; --code-num:#c2410c; --code-str:#15803d;
+  --code-hl:rgba(253,224,120,.55); --console:#1f2933; --console-ink:#e5e7eb; --console-dim:#9ca3af;
+  --hand:"Kalam", "Comic Sans MS", cursive; --script:"Caveat", "Kalam", cursive;
+}
+html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:var(--paper)}
+#board{position:absolute;left:0;top:0;width:1920px;will-change:transform;
+  background-image:radial-gradient(var(--dot) 1.6px, transparent 1.8px);background-size:36px 36px;
+  font-family:var(--hand);color:var(--ink);font-size:30px;line-height:1.42}
+.sec{position:absolute;box-sizing:border-box;transform-origin:0 0}
+.sec h2{font-family:var(--hand);font-weight:700;font-size:40px;line-height:1.2;margin:0 0 14px}
+.title{text-align:center;padding-top:40px}
+.title h1{font-family:var(--script);font-weight:700;color:var(--title);font-size:104px;line-height:1;margin:0}
+.title .course{font-size:30px;color:var(--muted);margin-top:18px}
+ul{margin:0;padding-left:36px;display:flex;flex-direction:column;gap:10px}
+li{padding-left:4px}
+li::marker{color:var(--mk,var(--ink))}
+b{font-weight:700}
+.w{opacity:0}
+.mark{background:linear-gradient(var(--hl),var(--hl)) no-repeat 0 60%;background-size:0% 70%;padding:0 3px;border-radius:3px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.mark.blue{background-image:linear-gradient(var(--hl-blue),var(--hl-blue))}
+.quiz{border:3px dashed var(--green);border-radius:22px;padding:18px 24px 20px}
+.quiz .lbl{font-family:var(--hand);font-weight:700;color:var(--green);font-size:24px;letter-spacing:.06em;text-transform:uppercase}
+.quiz .q{font-weight:700;margin:6px 0 12px}
+.quiz ul{list-style:none;padding-left:0}
+.quiz li::before{content:"→ ";color:var(--green);font-weight:700}
+.eqs{display:flex;flex-direction:column;gap:14px;padding-left:8px}
+.eq{display:inline-block;font-size:40px;color:var(--ink)}
+.eqrow{display:flex;flex-direction:column;align-items:flex-start}
+.eq .katex{font-size:1em}
+.cap{font-size:25px;color:var(--muted);margin-top:2px}
+.hl{background:linear-gradient(var(--hl),var(--hl)) no-repeat 0 55%;background-size:0% 80%;border-radius:3px;padding:0 2px}
+.cmp{display:grid;grid-template-columns:1fr 1fr;gap:28px}
+.cmp h3{font-family:var(--hand);font-size:31px;margin:0 0 8px;font-weight:700}
+.cmp .l h3{color:var(--blue)} .cmp .r h3{color:var(--green)}
+.cmp ul{font-size:27px;gap:6px;padding-left:30px}
+table{border-collapse:collapse;width:100%;font-size:27px;line-height:1.3;background:var(--card);border-radius:18px;overflow:hidden;outline:2px solid var(--line)}
+th,td{text-align:left;padding:14px 18px;border-top:2px solid var(--line);vertical-align:top}
+th{border-top:0;color:var(--title);background:#f3f1ea}
+td:first-child{font-weight:700}
+.gwrap{display:flex;gap:56px;align-items:flex-start}
+.gwrap svg{flex:none;overflow:visible}
+.notes{flex:1;min-width:0;display:flex;flex-direction:column;gap:14px;font-size:27px;padding-top:6px}
+.note .nt{font-weight:700}
+.note .nx{font-size:30px;display:inline-block}
+.gtitle{font-size:24px;color:var(--muted);margin:-6px 0 6px}
+svg text{font-family:var(--hand)}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:4px 0 14px}
+.opt{font:inherit;font-size:25px;line-height:1.3;text-align:left;color:var(--ink);background:var(--card);border:2.5px solid var(--line);border-radius:16px;padding:10px 14px;cursor:pointer;display:flex;gap:10px;align-items:flex-start}
+.opt .ol{font-weight:700;color:var(--green);flex:none}
+.opt:hover{border-color:var(--green)}
+.opt.right{border-color:var(--green);box-shadow:0 0 0 3px var(--green) inset}
+.opt.wrong{border-color:var(--red);color:var(--red);text-decoration:line-through}
+.opts.done .opt{cursor:default}
+.fb{font-size:26px;font-weight:700;margin:-4px 0 10px;min-height:0}
+.fb.right{color:var(--green)} .fb.wrong{color:var(--red)}
+/* code scene: typed code card + console on the left, hand-drawn memory diagram on the right */
+.codegrid{display:grid;grid-template-columns:880px 1fr;gap:56px;align-items:start}
+.codecard{position:relative;background:var(--card);border:2px solid var(--line);border-radius:18px;padding:18px 0;font-family:var(--mono);font-size:30px;line-height:52px;color:var(--ink)}
+.cl{display:flex;position:relative;z-index:1;white-space:pre}
+.cl .ln{width:66px;text-align:right;padding-right:22px;color:var(--muted);flex:none;font-size:24px}
+.codehl{position:absolute;left:0;right:0;height:52px;background:var(--code-hl);z-index:0}
+.tk-kw{color:var(--code-kw);font-weight:600} .tk-n{color:var(--code-num)} .tk-s{color:var(--code-str)}
+.console{margin-top:18px;background:var(--console);color:var(--console-ink);border-radius:14px;padding:10px 22px 14px;font-family:var(--mono);font-size:28px;min-height:96px}
+.console .conlbl{font-family:var(--hand);font-size:20px;color:var(--console-dim)}
+.console pre{margin:2px 0 0;font:inherit;white-space:pre}
+.memlbl{font-weight:700;font-size:30px;color:var(--muted);margin-bottom:4px}
+.memsvg text.nm{font-family:var(--hand);font-weight:700;font-size:38px;fill:var(--ink)}
+.memsvg text.ob{font-family:var(--mono);font-size:27px;fill:var(--ink)}
+.memsvg text.ty{font-family:var(--hand);font-size:20px;fill:var(--muted)}
+h2.verdict.right{color:var(--green)} h2.verdict.wrong{color:var(--red)}
+.sec.branch{visibility:hidden} .sec.branch.chosen{visibility:visible}
+.num,svg text.num{font-family:"Patrick Hand",var(--hand);font-style:normal}
+.quiz li::before{color:var(--mk,var(--green))}
+</style></head>
+<body><div id="board"></div>
+<script>
+const PAGE_W=1920, PAGE_H=1080, M_TOP=70, M_BOT=60, M_SIDE=96, GAP=96, SEC_GAP=46;
+const COL_W=(PAGE_W-2*M_SIDE-GAP)/2, FULL_W=PAGE_W-2*M_SIDE;
+const TONE={ink:"var(--ink)",muted:"var(--muted)",blue:"var(--blue)",green:"var(--green)",warn:"var(--red)",red:"var(--red)"};
+const S={anims:[], cams:[], errors:[], sections:[], quizzes:[], unanchored:[]};
+const board=document.getElementById("board");
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const ease=p=>p<.5?4*p*p*p:1-Math.pow(-2*p+2,3)/2;
+const h=(tag,cls,html)=>{const e=document.createElement(tag); if(cls) e.className=cls; if(html!=null) e.innerHTML=html; return e;};
+const esc=s=>String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+function add(t0,t1,f){ if(t1<=t0) t1=t0+0.05; S.anims.push({t0,t1,f,last:-1}); return t1; }
+
+// split every text node into word spans; returns them in reading order
+function words(el){
+  const tw=document.createTreeWalker(el,NodeFilter.SHOW_TEXT), nodes=[];
+  while(tw.nextNode()) if(!tw.currentNode.parentElement.closest(".katex")) nodes.push(tw.currentNode);
+  nodes.forEach(n=>{
+    if(!n.textContent.trim()) return;
+    const f=document.createDocumentFragment();
+    n.textContent.split(/(\s+)/).forEach(p=>{ if(!p) return;
+      if(/^\s+$/.test(p)) f.appendChild(document.createTextNode(p));
+      else { const s=h("span","w"); s.innerHTML=esc(p).replace(/[0-9]+/g,d=>`<span class="num">${d}</span>`); f.appendChild(s); } });
+    n.replaceWith(f);
+  });
+  return [...el.querySelectorAll(".w")];
+}
+// handwriting: words appear one after another, roughly at speaking pace
+function write(el,t0,perWord=0.1,max=2.6){
+  const ws=words(el); if(!ws.length) return t0;
+  const d=clamp(ws.length*perWord,0.45,max);
+  // WORD_POP: each word appears whole instead of fading over ~3 frames, so a
+  // frame only changes when a new word lands (fewer captures; a visible style choice)
+  let last=-1;
+  return add(t0,t0+d,p=>{ const k=p*ws.length, key=window.WORD_POP?Math.ceil(k):k;
+    if(key===last) return false; last=key;     // same words showing: nothing to repaint
+    ws.forEach((w,i)=>w.style.opacity=window.WORD_POP?(k>i?1:0):clamp(k-i,0,1)); });
+}
+function sweep(el,t0,d=0.55){ return add(t0,t0+d,p=>el.style.backgroundSize=`${p*100}% ${el.classList.contains("hl")?80:70}%`); }
+function tex(el,src,display){
+  try{ katex.render(src,el,{displayMode:!!display,throwOnError:true,trust:true,strict:false,macros:{"\\hl":"\\htmlClass{hl}{#1}"}}); }
+  catch(e){ S.errors.push(src+" :: "+e.message); el.textContent=src; }
+}
+// equations are written left to right
+function writeEq(el,t0,src){
+  const d=clamp(0.5+src.length*0.022,0.7,1.8);
+  const t1=add(t0,t0+d,p=>el.style.clipPath=`inset(-14px ${(1-p)*100}% -14px -14px)`);
+  el.querySelectorAll(".hl").forEach((m,i)=>sweep(m,t1+0.1+i*0.25));
+  return t1;
+}
+// a bullet's dot appears with its item, not before
+function dotIn(li,t0){ const on=li.closest(".quiz")?"var(--green)":"var(--ink)"; add(t0,t0+0.15,p=>li.style.setProperty("--mk",p>0?on:"transparent")); }
+function boldLead(t){ const m=String(t).match(/^([^:]{2,42}):\s(.+)$/); return m?`<b>${esc(m[1])}:</b> ${esc(m[2])}`:esc(t); }
+// Even pacing is a FALLBACK for elements with no spoken anchor. It looks fine and is
+// not speech-synced, so every use is recorded in
+// S.unanchored and the renderers refuse to ship a lesson that has any.
+function unanchored(id){ S.unanchored.push(id); }
+function stagger(n,T0,dur,lo=0.08,hi=0.72){ const a=T0+Math.max(0.6,dur*lo), b=T0+dur*hi; return Array.from({length:n},(_,i)=>n<2?a:a+(b-a)*i/(n-1)); }
+
+/* ---------- section builders: each returns {el, full}; anims are registered against absolute times ---------- */
+function heading(sec,el,T0){ if(!sec.slideTitle) return T0;
+  const mark=sec.verdict==="right"?"✓ ":sec.verdict==="wrong"?"✗ ":"";
+  const h2=h("h2",sec.verdict?"verdict "+sec.verdict:null,esc(mark+sec.slideTitle)); el.appendChild(h2); return write(h2,T0+0.1,0.12,1.6); }
+
+function bTitle(sec,T0){
+  const el=h("div","title");
+  const h1=h("h1",null,esc(sec.heading||sec.slideTitle||"")); el.appendChild(h1);
+  const c=h("div","course",esc(sec.course||"")); el.appendChild(c);
+  const t=write(h1,T0+0.3,0.28,2.4); write(c,t+0.3,0.08,1.2);
+  return {el,full:true};
+}
+function bBullets(sec,T0,dur){
+  const el=h("div"); heading(sec,el,T0);
+  const items=sec.bullets.items, ats=sec.elements||[];
+  const st=stagger(items.length,T0,dur);
+  const when=i=>{ if(ats[i]&&ats[i].at!=null) return T0+ats[i].at; unanchored(`${sec.id} item ${i+1}`); return st[i]; };
+  const isQuiz=items.some(it=>it.quiz);
+  if(isQuiz){
+    const box=h("div","quiz"); if(!/check your understanding/i.test(sec.slideTitle||"")) box.appendChild(h("div","lbl","Check your understanding"));
+    const q=h("div","q",esc(items[0].t)); box.appendChild(q);
+    const ul=h("ul"); box.appendChild(ul); el.appendChild(box);
+    write(q,when(0),0.09);
+    // interactive player only: clickable options, shown where the narrator stops to let students think
+    const Q=window.QUIZ&&window.QUIZ[sec.id];
+    if(Q){
+      const ol=h("div","opts"); box.insertBefore(ol,ul);
+      Q.options.forEach((o,i)=>{ const b=h("button","opt",`<span class="ol">${"ABCD"[i]}</span> ${esc(o)}`); b.dataset.i=i; ol.appendChild(b); });
+      add(Q.pause-0.5,Q.pause,p=>ol.style.opacity=p);
+      const fb=h("div","fb"); box.insertBefore(fb,ul);
+      S.quizzes.push({id:sec.id,pause:Q.pause,opts:ol,fb,q:Q});
+    }
+    items.slice(1).forEach((it,j)=>{ const li=h("li"); const m=h("span","mark",esc(it.t)); li.appendChild(m); ul.appendChild(li); dotIn(li,when(j+1));
+      const t=write(m,when(j+1),0.09); sweep(m,t+0.15,0.7); });
+    return {el,full:false};
+  }
+  const ul=h("ul"); el.appendChild(ul);
+  items.forEach((it,i)=>{ const li=h("li",null,boldLead(it.t)); ul.appendChild(li);
+    const t0=when(i); dotIn(li,t0); write(li,t0); });
+  return {el,full:false};
+}
+function bSolve(sec,T0,dur){
+  const el=h("div"); heading(sec,el,T0);
+  const box=h("div","eqs"); el.appendChild(box);
+  const els=(sec.elements||[]).filter(e=>e.tex);
+  const st=stagger(els.length,T0,dur,0.1,0.75);
+  els.forEach((e,i)=>{
+    const row=h("div","eqrow"), eq=h("div","eq"); row.appendChild(eq); box.appendChild(row);
+    tex(eq,e.tex,false);
+    if(e.at==null) unanchored(`${sec.id} line ${i+1}`);
+    const t0=e.at!=null?T0+e.at:st[i];
+    eq.style.clipPath="inset(0 100% 0 0)";
+    const t1=writeEq(eq,t0,e.tex);
+    if(e.caption){ const c=h("div","cap",esc(e.caption)); row.appendChild(c); write(c,t1+0.1,0.07,2); }
+  });
+  return {el,full:false};
+}
+function bCompare(sec,T0,dur){
+  const el=h("div"); heading(sec,el,T0);
+  const g=h("div","cmp"); el.appendChild(g);
+  const sides=[["l",sec.compare.left],["r",sec.compare.right]];
+  const all=[]; sides.forEach(([k,s])=>{ const c=h("div",k); const h3=h("h3",null,esc(s.label)); c.appendChild(h3); const ul=h("ul");
+    s.items.forEach(t=>{ const li=h("li",null,esc(t)); ul.appendChild(li); all.push(li); }); c.appendChild(ul); g.appendChild(c); all.splice(all.length-s.items.length,0,h3); });
+  // no word anchors exist for compare scenes, so items are paced evenly across the narration
+  unanchored(`${sec.id} (compare: the plan carries no anchors for it)`);
+  stagger(all.length,T0,dur,0.1,0.8).forEach((t,i)=>{ const x=all[i]; if(x.tagName==="LI") dotIn(x,t); write(x,t,0.09); });
+  return {el,full:false};
+}
+function bTable(sec,T0,dur){
+  const el=h("div"); heading(sec,el,T0);
+  const tb=h("table"), th=h("thead"), tr=h("tr"); sec.table.columns.forEach(c=>tr.appendChild(h("th",null,esc(c)))); th.appendChild(tr); tb.appendChild(th);
+  const body=h("tbody"); const rows=sec.table.rows.map(r=>{ const x=h("tr"); r.forEach(c=>x.appendChild(h("td",null,esc(c)))); body.appendChild(x); return x; });
+  tb.appendChild(body); el.appendChild(tb);
+  unanchored(`${sec.id} (table: the plan carries no anchors for it)`);
+  const ts=stagger(rows.length+1,T0,dur,0.06,0.7);
+  write(tr,ts[0],0.06); rows.forEach((r,i)=>write(r,ts[i+1],0.06,2.2));
+  return {el,full:true};
+}
+function bGraph(sec,T0,dur){
+  const el=h("div"); heading(sec,el,T0);
+  const calc=sec.plot.calc, [x0,x1,y0,y1]=calc.bounds, square=calc.name==="four_quadrant_model";
+  const W=square?740:1000, H=square?740:560, PAD=square?30:64;
+  const X=x=>PAD+(x-x0)/(x1-x0)*(W-2*PAD), Y=y=>H-PAD-(y-y0)/(y1-y0)*(H-2*PAD);
+  const wrap=h("div","gwrap"); el.appendChild(wrap);
+  const NS="http://www.w3.org/2000/svg", svg=document.createElementNS(NS,"svg");
+  svg.setAttribute("width",W); svg.setAttribute("height",H); svg.setAttribute("viewBox",`0 0 ${W} ${H}`);
+  svg.innerHTML=`<defs><filter id="pen${sec.id}" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.03" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="2.2"/></filter></defs>`;
+  const g=document.createElementNS(NS,"g"); g.setAttribute("filter",`url(#pen${sec.id})`); svg.appendChild(g);
+  const tg=document.createElementNS(NS,"g"); svg.appendChild(tg);
+  wrap.appendChild(svg);
+  const notes=h("div","notes"); if(calc.title){ const gt=h("div","gtitle",esc(calc.title)); notes.appendChild(gt); write(gt,T0+0.6,0.06,1.2); }
+  wrap.appendChild(notes);
+  const mk=(tag,attrs,parent=g)=>{ const e=document.createElementNS(NS,tag); for(const k in attrs) e.setAttribute(k,attrs[k]); parent.appendChild(e); return e; };
+  const stageT=(s,f)=>{ const st=calc.stages[s]||calc.stages[0]; const w=st.warp;
+    if(w&&w.length>1){ for(let i=1;i<w.length;i++){ if(f<=w[i][0]){ const [fa,ta]=w[i-1],[fb,tb]=w[i]; return T0+ta+(fb>fa?(f-fa)/(fb-fa):0)*(tb-ta); } } return T0+w[w.length-1][1]; }
+    return T0+st.at+f*st.dur; };
+  // axes, ticks and grid for charts that ask for them
+  if(calc.axes){
+    const tA=stageT(0,0)-1.2;
+    const ax=mk("path",{d:`M${X(x0)} ${Y(y1)} L${X(x0)} ${Y(y0)} L${X(x1)} ${Y(y0)}`,fill:"none",stroke:TONE.ink,"stroke-width":3,"stroke-linecap":"round"});
+    const L=2*(W+H); ax.style.strokeDasharray=L; add(tA,tA+0.9,p=>ax.style.strokeDashoffset=L*(1-p));
+    const step=niceStep((y1-y0)/5), labels=[];
+    for(let v=Math.ceil(y0/step)*step; v<=y1+1e-9; v+=step){ const yl=mk("text",{x:X(x0)-12,y:Y(v)+8,"text-anchor":"end","font-size":20,fill:TONE.muted,class:"num"},tg); yl.textContent=+v.toFixed(2); labels.push(yl);
+      if(calc.grid&&v>y0) labels.push(mk("line",{x1:X(x0),x2:X(x1),y1:Y(v),y2:Y(v),stroke:"var(--line)","stroke-width":1.5})); }
+    (calc.xticks||[]).forEach(([v,lab])=>labels.push(Object.assign(mk("text",{x:X(v),y:Y(y0)+30,"text-anchor":"middle","font-size":20,fill:TONE.muted,class:"num"},tg),{textContent:lab})));
+    if(calc.xlabel) labels.push(Object.assign(mk("text",{x:(X(x0)+X(x1))/2,y:H+12,"text-anchor":"middle","font-size":22,fill:TONE.ink},tg),{textContent:calc.xlabel}));
+    if(calc.ylabel) labels.push(Object.assign(mk("text",{x:-(Y(y0)+Y(y1))/2,y:X(x0)-46,transform:"rotate(-90)","text-anchor":"middle","font-size":22,fill:TONE.ink},tg),{textContent:calc.ylabel}));
+    labels.forEach(l=>l.style.opacity=0); add(tA+0.6,tA+1.3,p=>labels.forEach(l=>l.style.opacity=p));
+  }
+  calc.items.forEach(it=>{
+    const a=it.a||[0,1], t0=stageT(it.s||0,a[0]), t1=stageT(it.s||0,a[1]);
+    const col=TONE[it.tone]||TONE.ink, wdt=(it.w||2)*1.15;
+    if(it.t==="line"||it.t==="path"){
+      const pts=(it.t==="line"?[it.p,it.q]:it.pts).map(([x,y])=>[X(x),Y(y)]);
+      const seg=[0]; for(let i=1;i<pts.length;i++) seg.push(seg[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));
+      const tot=seg[seg.length-1]||1;
+      const pe=mk("path",{fill:"none",stroke:col,"stroke-width":wdt,"stroke-linecap":"round","stroke-linejoin":"round"});
+      if(it.dash) pe.setAttribute("stroke-dasharray","12 10");
+      const head=it.heads?mk("path",{fill:"none",stroke:col,"stroke-width":wdt,"stroke-linecap":"round"}):null;
+      add(t0,t1,p=>{
+        if(p<=0){ pe.setAttribute("d",""); if(head) head.setAttribute("d",""); return; }
+        const L=p*tot; let d=`M${pts[0][0]} ${pts[0][1]}`, tip=pts[0], prev=pts[0];
+        for(let i=1;i<pts.length;i++){ if(seg[i]<=L){ d+=` L${pts[i][0]} ${pts[i][1]}`; prev=pts[i-1]; tip=pts[i]; continue; }
+          const f=(L-seg[i-1])/(seg[i]-seg[i-1]); tip=[pts[i-1][0]+f*(pts[i][0]-pts[i-1][0]),pts[i-1][1]+f*(pts[i][1]-pts[i-1][1])]; prev=pts[i-1]; d+=` L${tip[0]} ${tip[1]}`; break; }
+        pe.setAttribute("d",d);
+        if(head){ const ang=Math.atan2(tip[1]-prev[1],tip[0]-prev[0]), s=15;
+          head.setAttribute("d",`M${tip[0]-s*Math.cos(ang-0.45)} ${tip[1]-s*Math.sin(ang-0.45)} L${tip[0]} ${tip[1]} L${tip[0]-s*Math.cos(ang+0.45)} ${tip[1]-s*Math.sin(ang+0.45)}`); }
+      });
+    } else if(it.t==="dot"){
+      const c=mk("circle",{cx:X(it.x),cy:Y(it.y),r:it.r||8,fill:col});
+      add(t0,t1,p=>{ c.style.opacity=p; c.setAttribute("r",(it.r||8)*(0.4+0.6*p)); });
+    } else if(it.t==="text"){
+      const tx=mk("text",{x:X(it.x)+(it.dx||0),y:Y(it.y)+(it.dy||0),"text-anchor":it.anchor||"start","font-size":(it.size||20)*1.2,fill:col,"font-weight":it.bold?700:400},tg);
+      tx.textContent=it.text; if(/[0-9]/.test(it.text)) tx.classList.add("num"); add(t0,t1,p=>tx.style.opacity=p);
+    } else if(it.t==="legend"){
+      const lg=document.createElementNS(NS,"g"); tg.appendChild(lg);
+      it.rows.forEach((r,i)=>{ mk("line",{x1:X(x0)+24,x2:X(x0)+64,y1:28+i*30,y2:28+i*30,stroke:TONE[r.tone]||TONE.ink,"stroke-width":5,"stroke-linecap":"round"},lg);
+        mk("text",{x:X(x0)+76,y:36+i*30,"font-size":22,fill:TONE.ink},lg).textContent=r.text; });
+      add(t0,t1,p=>lg.style.opacity=p);
+    }
+  });
+  // running notes: what each stage says, written as the narration reaches it
+  calc.stages.forEach((st,i)=>{
+    const n=h("div","note"); const nt=h("div","nt",esc(st.title)); n.appendChild(nt);
+    const t0=T0+st.at; write(nt,t0,0.07,1.6);
+    if(st.tex){ const x=h("div","nx"); tex(x,st.tex,false); x.style.clipPath="inset(0 100% 0 0)"; n.appendChild(x); writeEq(x,t0+0.5,st.tex); }
+    else if(st.text){ const x=h("div","cap",esc(st.text)); n.appendChild(x); write(x,t0+0.5,0.07); }
+    notes.appendChild(n);
+  });
+  return {el,full:true};
+}
+function niceStep(r){ const p=Math.pow(10,Math.floor(Math.log10(r))), m=r/p; return (m<1.5?1:m<3.5?2:m<7.5?5:10)*p; }
+
+function bQuestion(sec,T0,dur){
+  const el=h("div"), box=h("div","quiz"); el.appendChild(box);
+  const lbl=h("div","lbl",esc(sec.slideTitle||"Check yourself")); box.appendChild(lbl); write(lbl,T0+0.1,0.1,0.8);
+  const q=h("div","q",esc(sec.question)); box.appendChild(q); write(q,T0+sec.elements[0].at,0.09);
+  const ol=h("div","opts"); box.appendChild(ol);
+  sec.options.forEach((o,i)=>{ const b=h("button","opt",`<span class="ol">${"ABCD"[i]}</span> <span class="ot">${esc(o)}</span>`); b.dataset.i=i; ol.appendChild(b);
+    // an option can be clicked only once it is on the board, never while still invisible
+    const t0=T0+sec.elements[i+1].at; b.style.opacity=0; b.style.pointerEvents="none";
+    add(t0,t0+0.3,p=>{ b.style.opacity=p; b.style.pointerEvents=p>=1?"auto":"none"; }); write(b.querySelector(".ot"),t0,0.09); });
+  const fb=h("div","fb"); box.appendChild(fb);
+  S.quizzes.push({id:sec.qid,opts:ol,fb,correct:sec.correct});
+  return {el,full:false};
+}
+// ---------- code scene ----------
+// The memory diagram and console come from code_trace.py (the program really
+// ran); the planner only says WHEN each line is written and each step runs.
+const PY_KW=new Set(["def","return","for","in","if","else","elif","while","import","from","as","True","False","None","and","or","not","print","len","range"]);
+function hiPy(src){
+  return src.replace(/("[^"]*"|'[^']*')|(\b\d+(?:\.\d+)?\b)|([A-Za-z_]\w*)|([^"'\w]+)/g,(m,str,num,id,other)=>
+    str?`<span class="tk-s">${esc(str)}</span>`:num?`<span class="tk-n">${num}</span>`:id?(PY_KW.has(id)?`<span class="tk-kw">${id}</span>`:id):esc(other));
+}
+function bCode(sec,T0,dur){
+  const el=h("div"); heading(sec,el,T0);
+  const grid=h("div","codegrid"); el.appendChild(grid);
+  const left=h("div"), right=h("div"); grid.appendChild(left); grid.appendChild(right);
+  const card=h("div","codecard"); card.dir="ltr"; left.appendChild(card);
+  const hl=h("div","codehl"); hl.style.opacity=0; card.appendChild(hl);
+  const lines=sec.code.split("\n");
+  const rows=lines.map((src,i)=>{ const r=h("div","cl"); r.innerHTML=`<span class="ln">${i+1}</span><span class="lc">${hiPy(src)}</span>`; card.appendChild(r); return r; });
+  // typed in left to right on the narrator's words; a pinned card is on the board from the start
+  if(!sec.pinned){
+    lines.forEach((src,i)=>{
+      const w=(sec.write||[]).find(x=>x.line===i+1);
+      if(!w){ if(src.trim()) unanchored(`${sec.id} code line ${i+1}`); return; }
+      const r=rows[i], lc=r.querySelector(".lc"), t0=T0+w.at, d=clamp(0.35+src.length*0.03,0.4,1.4);
+      add(t0,t0+d,p=>{ r.style.opacity=p>0?1:0; lc.style.clipPath=`inset(-6px ${(1-p)*100}% -6px -6px)`; });
+    });
+  }
+  const con=h("div","console"); con.dir="ltr"; con.innerHTML='<div class="conlbl">Output</div>';
+  const out=h("pre"); con.appendChild(out); left.appendChild(con);
+
+  // memory diagram: one row per name (left) and per object (right), in order of first appearance
+  right.appendChild(h("div","memlbl","Memory"));
+  const steps=sec.trace, base=sec.base||0, NS="http://www.w3.org/2000/svg";
+  const names=[], objs=[];
+  steps.forEach(s=>{ Object.keys(s.names).forEach(n=>{ if(!names.includes(n)) names.push(n); }); Object.keys(s.objs).forEach(o=>{ if(!objs.includes(o)) objs.push(o); }); });
+  const ROW=104, Y0=60, NX=150, OX=330, OW=420, OH=64;
+  const H=Y0+Math.max(names.length,objs.length,1)*ROW;
+  const svg=document.createElementNS(NS,"svg"); svg.setAttribute("class","memsvg"); svg.setAttribute("width",OX+OW+20); svg.setAttribute("height",H);
+  // the pen filter covers the whole diagram: sized to each shape's box, it would erase a
+  // perfectly horizontal arrow, whose box has no height
+  svg.innerHTML=`<defs><filter id="pen${sec.id}" filterUnits="userSpaceOnUse" x="0" y="0" width="${OX+OW+20}" height="${H}"><feTurbulence type="fractalNoise" baseFrequency="0.03" numOctaves="2" seed="3"/><feDisplacementMap in="SourceGraphic" scale="2"/></filter></defs>`;
+  right.appendChild(svg);
+  const mk=(tag,a,parent=svg)=>{ const e=document.createElementNS(NS,tag); for(const k in a) e.setAttribute(k,a[k]); parent.appendChild(e); return e; };
+  const ny=n=>Y0+names.indexOf(n)*ROW, oy=o=>Y0+objs.indexOf(o)*ROW;
+  const nameEl={}, objEl={}, arrows={};
+  names.forEach(n=>{ nameEl[n]=mk("text",{x:NX,y:ny(n)+12,"text-anchor":"end",class:"nm"}); nameEl[n].textContent=n; });
+  objs.forEach(o=>{ const g=mk("g",{}); const r=mk("rect",{x:OX,y:oy(o)-OH/2,width:OW,height:OH,rx:14,fill:"var(--card)",stroke:"var(--ink)","stroke-width":2.5,filter:`url(#pen${sec.id})`},g);
+    const ty=mk("text",{x:OX+8,y:oy(o)-OH/2-8,class:"ty"},g); const tx=mk("text",{x:OX+22,y:oy(o)+10,class:"ob"},g); objEl[o]={g,ty,tx}; });
+  // an arrow per (name, object) pair the program ever makes; drawn in when that binding happens
+  const ats=sec.stepAts.map(a=>T0+a);
+  const pair=(n,o)=>{ const k=n+"→"+o; if(arrows[k]) return arrows[k];
+    const x1=NX+14, y1=ny(n), x2=OX-6, y2=oy(o), c=(x1+x2)/2;
+    const p=mk("path",{d:`M${x1} ${y1} C${c} ${y1}, ${c} ${y2}, ${x2} ${y2}`,fill:"none",stroke:"var(--blue)","stroke-width":4,"stroke-linecap":"round",filter:`url(#pen${sec.id})`});
+    const hd=mk("path",{d:`M${x2-16} ${y2-9} L${x2} ${y2} L${x2-16} ${y2+9}`,fill:"none",stroke:"var(--blue)","stroke-width":4,"stroke-linecap":"round"});
+    const L=p.getTotalLength?p.getTotalLength():400; p.style.strokeDasharray=L;
+    return arrows[k]={p,hd,L}; };
+  steps.forEach(s=>Object.entries(s.names).forEach(([n,o])=>pair(n,o)));
+  // the stroke animation for each binding made inside this scene
+  for(let k=base;k<base+ats.length;k++){
+    const prev=k>0?steps[k-1].names:{}, cur=steps[k].names, t0=ats[k-base];
+    Object.entries(cur).forEach(([n,o])=>{ if(prev[n]!==o){ const a=pair(n,o); add(t0,t0+0.6,p=>{ a.p.style.strokeDashoffset=a.L*(1-p); a.hd.style.opacity=p>0.9?1:0; }); } });
+  }
+  // state controller: after k steps the board shows exactly the interpreter's state after k lines
+  let lastK=-1;
+  const show=k=>{
+    const st=k>0?steps[k-1]:{names:{},objs:{},line:0};
+    names.forEach(n=>nameEl[n].style.opacity=st.names[n]?1:0);
+    objs.forEach(o=>{ const v=st.objs[o]; objEl[o].g.style.opacity=v?1:0; if(v){ objEl[o].tx.textContent=v.repr; objEl[o].ty.textContent=v.type; } });
+    Object.entries(arrows).forEach(([key,a])=>{ const [n,o]=key.split("→"); const on=st.names[n]===o; a.p.style.opacity=on?1:0; if(!on) a.hd.style.opacity=0; else if(k<=base) { a.p.style.strokeDashoffset=0; a.hd.style.opacity=1; } });
+    out.textContent=steps.slice(0,k).map(s=>s.out).join("");
+    if(k>base){ hl.style.opacity=1; hl.style.top=(18+(st.line-1)*52)+"px"; } else hl.style.opacity=0;
+  };
+  add(T0,T0+dur,p=>{ const t=T0+p*dur; let k=base; for(const a of ats) if(t>=a) k++; if(k===lastK) return false; lastK=k; show(k); });
+  return {el,full:true};
+}
+// ---------- 3-D scene ----------
+// A small perspective projector drawn in SVG: no WebGL and no library, and like every
+// builder a pure function of t, so render.py still captures it frame by frame. Items
+// appear on their stage's spoken anchor (stages carry `at`, like a graph's); the camera
+// may spin or turn to a new angle on a stage. Faces are depth-sorted every frame.
+function b3D(sec,T0,dur){
+  const el=h("div"); heading(sec,el,T0);
+  const sp=sec.space, W=sp.w||1080, H=sp.h||830, NS="http://www.w3.org/2000/svg";
+  const wrap=h("div","gwrap"); el.appendChild(wrap);
+  const svg=document.createElementNS(NS,"svg"); svg.setAttribute("width",W); svg.setAttribute("height",H); svg.setAttribute("viewBox",`0 0 ${W} ${H}`);
+  wrap.appendChild(svg);
+  const mk=(tag,a,parent)=>{ const e=document.createElementNS(NS,tag); for(const k in a) e.setAttribute(k,a[k]); parent.appendChild(e); return e; };
+  const gF=mk("g",{},svg), gL=mk("g",{},svg), gT=mk("g",{},svg);
+  const stages=sp.stages;
+  const stageT=(s,f)=>{ const st=stages[s]||stages[0]; return T0+st.at+f*(st.dur||2.4); };
+  const prog=(s,a,t)=>{ a=a||[0,1]; const t0=stageT(s||0,a[0]), t1=stageT(s||0,a[1]); return t<=t0?0:t>=t1?1:ease((t-t0)/(t1-t0)); };
+  const cam=sp.camera||{}, C=cam.center||[0,0,0], D=cam.dist||16, OX=W/2+(cam.dx||0), OY=H/2+(cam.dy||0);
+  const turns=(cam.turns||[]).map(u=>Object.assign({t0:stageT(u.s||0,u.a||0)},u));
+  const spinFrom=cam.spinFrom!=null?stageT(cam.spinFrom,0):T0;
+  const view=t=>{ let yaw=cam.yaw??-30, pitch=cam.pitch??18, scale=cam.scale??80;
+    turns.forEach(u=>{ if(t<=u.t0) return; const k=ease(clamp((t-u.t0)/(u.d||1.8),0,1));
+      if(u.yaw!=null) yaw+=(u.yaw-yaw)*k; if(u.pitch!=null) pitch+=(u.pitch-pitch)*k; if(u.scale!=null) scale+=(u.scale-scale)*k; });
+    yaw+=(cam.spin||0)*Math.max(0,t-spinFrom);
+    return {yaw:yaw*Math.PI/180,pitch:pitch*Math.PI/180,scale}; };
+  // world is y-up; positive projected z is farther from the viewer
+  const P=(v,V)=>{ let x=v[0]-C[0], y=v[1]-C[1], z=v[2]-C[2];
+    const cy=Math.cos(V.yaw), sy=Math.sin(V.yaw); [x,z]=[x*cy+z*sy,-x*sy+z*cy];
+    const cp=Math.cos(V.pitch), sq=Math.sin(V.pitch); [y,z]=[y*cp+z*sq,-y*sq+z*cp];
+    const f=D/(D+z); return [OX+x*V.scale*f, OY-y*V.scale*f, z]; };
+  const lerp3=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k);
+  const dpath=pts=>pts.map((p,i)=>(i?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)).join(" ");
+  const partial=(pts,k)=>{ if(k<=0) return []; const n=pts.length-1, f=k*n, i=Math.floor(f); const out=pts.slice(0,i+1); if(i<n) out.push(lerp3(pts[i],pts[i+1],f-i)); return out; };
+  const head=(a,b,s=16)=>{ const g=Math.atan2(b[1]-a[1],b[0]-a[0]); return `M${b[0]-s*Math.cos(g-0.45)} ${b[1]-s*Math.sin(g-0.45)} L${b[0]} ${b[1]} L${b[0]-s*Math.cos(g+0.45)} ${b[1]-s*Math.sin(g+0.45)}`; };
+  const txt=(it,col)=>{ const e=mk("text",{"font-size":it.size||26,fill:col,"font-weight":it.bold?700:400,"text-anchor":it.anchor||"start"},gT); e.textContent=it.label||it.text||""; if(/[0-9]/.test(e.textContent)) e.classList.add("num"); return e; };
+  const ring=(x,r,n)=>Array.from({length:n+1},(_,j)=>{ const a=j/n*2*Math.PI; return [x,r*Math.cos(a),r*Math.sin(a)]; });
+
+  const items=sp.items.map(it=>{ const col=TONE[it.tone]||TONE.ink, o={it,col};
+    if(it.t==="axes"){ o.ln=[0,1,2].map(()=>mk("path",{fill:"none",stroke:TONE.muted,"stroke-width":2.5,"stroke-linecap":"round"},gL));
+      o.lb=(it.labels||["x","y","z"]).map(s=>txt({label:s,size:26},TONE.muted)); }
+    else if(it.t==="grid"){ o.ln=mk("path",{fill:"none",stroke:"var(--line)","stroke-width":1.5},gL); }
+    else if(["curve","arrow","link"].includes(it.t)){ o.ln=mk("path",{fill:"none",stroke:col,"stroke-width":it.w||(it.t==="link"?3:4),"stroke-linecap":"round","stroke-linejoin":"round"},gL);
+      if(it.t==="link") o.ln.setAttribute("stroke-dasharray","10 9");
+      if(it.t==="arrow") o.hd=mk("path",{fill:"none",stroke:col,"stroke-width":it.w||4,"stroke-linecap":"round"},gL);
+      if(it.label) o.tx=txt(it,col); }
+    else if(it.t==="point"){ o.c=mk("circle",{fill:col,stroke:"var(--paper)","stroke-width":3},gT); if(it.label) o.tx=txt(it,col); }
+    else if(it.t==="label"){ o.tx=txt(it,col); }
+    return o; });
+
+  const pool=[]; const facePath=i=>pool[i]||(pool[i]=mk("path",{"stroke-width":1.2,"stroke-linejoin":"round"},gF));
+  let lastKey="";
+  const draw=t=>{
+    const V=view(t), ps=items.map(o=>{ const it=o.it; let k=prog(it.s,it.a,t), m=it.move?prog(it.move.s,it.move.a,t):0; return [k,m]; });
+    const key=[V.yaw.toFixed(5),V.pitch.toFixed(5),V.scale.toFixed(3)].concat(ps.map(([k,m])=>k.toFixed(4)+","+m.toFixed(4))).join("|");
+    if(key===lastKey) return false; lastKey=key;
+    const faces=[];
+    items.forEach((o,idx)=>{ const it=o.it, col=o.col, [k,m]=ps[idx];
+      if(it.t==="axes"){ const L=Array.isArray(it.len)?it.len:[it.len||3,it.len||3,it.len||3], N=Array.isArray(it.neg)?it.neg:[it.neg||0,it.neg||0,it.neg||0];
+        [0,1,2].forEach(i=>{ const a=[0,0,0], b=[0,0,0]; a[i]=-N[i]; b[i]=L[i];
+          const pts=partial([a,b],k).map(p=>P(p,V)); o.ln[i].setAttribute("d",pts.length>1?dpath(pts):"");
+          const q=P(b.map((v,j)=>j===i?v+0.35:v),V); o.lb[i].setAttribute("x",q[0]); o.lb[i].setAttribute("y",q[1]+9); o.lb[i].style.opacity=k>0.9?1:0; }); }
+      else if(it.t==="grid"){ const n=it.size||3, st=it.step||1, y=it.y||0; let d="";
+        if(k>0) for(let v=-n; v<=n+1e-9; v+=st){ d+=dpath([P([v,y,-n],V),P([v,y,n],V)])+" "+dpath([P([-n,y,v],V),P([n,y,v],V)])+" "; }
+        o.ln.setAttribute("d",d); o.ln.style.opacity=k; }
+      else if(it.t==="curve"){ const pts=partial(it.pts,k).map(p=>P(p,V)); o.ln.setAttribute("d",pts.length>1?dpath(pts):""); }
+      else if(it.t==="arrow"||it.t==="link"){ const a=P(it.from,V), b=P(lerp3(it.from,it.to,k),V);
+        o.ln.setAttribute("d",k>0?dpath([a,b]):""); if(it.t==="link") o.ln.style.opacity=k;
+        if(o.hd) o.hd.setAttribute("d",k>0.05?head(a,b):"");
+        if(o.tx){ const q=P(it.at?it.at:it.to,V); o.tx.setAttribute("x",q[0]+(it.dx||10)); o.tx.setAttribute("y",q[1]+(it.dy||-10)); o.tx.style.opacity=k>0.85?1:0; } }
+      else if(it.t==="point"){ const pos=it.move?lerp3(it.p,it.move.to,m):it.p, q=P(pos,V), f=D/(D+q[2]);
+        o.c.setAttribute("cx",q[0]); o.c.setAttribute("cy",q[1]); o.c.setAttribute("r",(it.r||11)*f*(0.3+0.7*k)); o.c.style.opacity=k;
+        if(o.tx){ o.tx.setAttribute("x",q[0]+(it.dx??16)); o.tx.setAttribute("y",q[1]+(it.dy??-14)); o.tx.style.opacity=k; } }
+      else if(it.t==="label"){ const q=P(it.p,V); o.tx.setAttribute("x",q[0]); o.tx.setAttribute("y",q[1]); o.tx.style.opacity=k; }
+      else if(it.t==="poly"){ if(k>0) faces.push({pts:it.pts,col,fo:(it.fo??0.35)*k,so:0.5*k}); }
+      else if(it.t==="revolve"){ // a profile [[x,r],..] swept around the x-axis; the sweep angle follows k
+        const n=it.n||36, prof=it.prof, phi=(it.sweep===false?1:k)*2*Math.PI, alpha=it.sweep===false?k:Math.min(1,k*4);
+        for(let j=0;j<n;j++){ const a0=j/n*2*Math.PI; if(a0>=phi) break; const a1=Math.min((j+1)/n*2*Math.PI,phi);
+          for(let i=0;i<prof.length-1;i++){ const [xa,ra]=prof[i], [xb,rb]=prof[i+1];
+            faces.push({pts:[[xa,ra*Math.cos(a0),ra*Math.sin(a0)],[xb,rb*Math.cos(a0),rb*Math.sin(a0)],[xb,rb*Math.cos(a1),rb*Math.sin(a1)],[xa,ra*Math.cos(a1),ra*Math.sin(a1)]],
+              col,fo:(it.fo??0.22)*alpha,so:(it.so??0.35)*alpha}); } } }
+      else if(it.t==="disk"){ if(k>0){ const n=40, r=it.r*k, A=ring(it.x0,r,n), B=ring(it.x1,r,n);
+        faces.push({pts:A,col,fo:(it.fo??0.7),so:1}); faces.push({pts:B,col,fo:(it.fo??0.7),so:1});
+        for(let j=0;j<n;j++) faces.push({pts:[A[j],A[j+1],B[j+1],B[j]],col,fo:(it.fo??0.7),so:0}); } }
+    });
+    const proj=faces.map(f=>{ const q=f.pts.map(p=>P(p,V)); return {f,q,z:q.reduce((s,p)=>s+p[2],0)/q.length}; }).sort((a,b)=>b.z-a.z);
+    proj.forEach((x,i)=>{ const e=facePath(i); e.style.display=""; e.setAttribute("d",dpath(x.q)+" Z"); e.setAttribute("fill",x.f.col); e.setAttribute("stroke",x.f.col);
+      e.setAttribute("fill-opacity",x.f.fo); e.setAttribute("stroke-opacity",x.f.so); });
+    for(let i=proj.length;i<pool.length;i++) pool[i].style.display="none";
+  };
+  add(T0,T0+dur,p=>draw(T0+p*dur));
+  // running notes, as in a graph scene
+  const notes=h("div","notes"); if(sp.title){ const gt=h("div","gtitle",esc(sp.title)); notes.appendChild(gt); write(gt,T0+0.6,0.06,1.2); }
+  stages.forEach(st=>{ const n=h("div","note"); const nt=h("div","nt",esc(st.title)); n.appendChild(nt); write(nt,T0+st.at,0.07,1.6);
+    if(st.tex){ const x=h("div","nx"); tex(x,st.tex,false); x.style.clipPath="inset(0 100% 0 0)"; n.appendChild(x); writeEq(x,T0+st.at+0.5,st.tex); }
+    notes.appendChild(n); });
+  wrap.appendChild(notes);
+  return {el,full:true};
+}
+const BUILD={question:bQuestion,code:bCode,title:bTitle,bullets:bBullets,solve:bSolve,derivation:bSolve,equation:bSolve,compare:bCompare,table:bTable,graph:bGraph,space3d:b3D};
+
+/* ---------- layout: sections flow down the left column, then the right, then onto the next page ---------- */
+function layout(){
+  let page=0,yL=M_TOP,yR=M_TOP,col=0; const bottom=PAGE_H-M_BOT, avail=bottom-M_TOP;
+  const newPage=()=>{page++; yL=yR=M_TOP; col=0;};
+  S.sections.forEach(s=>{ s.el.style.width=(s.full?FULL_W:COL_W)+"px"; s.h=s.el.offsetHeight; });
+  const groupH={}; S.sections.forEach(s=>{ if(s.branch) groupH[s.branch.q]=Math.max(groupH[s.branch.q]||0,s.h); });
+  const slot={};
+  S.sections.forEach(s=>{
+    const el=s.el;
+    if(s.branch&&slot[s.branch.q]){ const o=slot[s.branch.q]; el.style.left=o.left; el.style.top=o.top; el.style.transform=o.tf; s.page=o.page; return; }
+    let hgt=s.branch?groupH[s.branch.q]:s.h, sc=1;
+    if(hgt>avail){ sc=avail/hgt; el.style.transform=`scale(${sc})`; hgt=avail; if(yL>M_TOP||yR>M_TOP) newPage(); }
+    let x,y;
+    if(s.full){ y=Math.max(yL,yR); if(y+hgt>bottom){ newPage(); y=M_TOP; } x=M_SIDE; yL=yR=y+hgt+SEC_GAP; col=0; }
+    else{
+      if(col===0&&yL+hgt>bottom){ col=1; }
+      if(col===1&&yR+hgt>bottom){ newPage(); }
+      if(col===0){ x=M_SIDE; y=yL; yL+=hgt+SEC_GAP; } else { x=M_SIDE+COL_W+GAP; y=yR; yR+=hgt+SEC_GAP; }
+    }
+    el.style.left=x+"px"; el.style.top=(page*PAGE_H+y)+"px"; s.page=page;
+    if(s.branch) slot[s.branch.q]={left:el.style.left,top:el.style.top,tf:el.style.transform,page};
+  });
+  board.style.height=((page+1)*PAGE_H)+"px";
+  // camera: scroll to a new page as its first section starts
+  let cur=0, before={};
+  S.sections.forEach(s=>{
+    if(s.branch){ if(!(s.branch.q in before)) before[s.branch.q]=cur; cur=before[s.branch.q]; }
+    if(s.page!==cur){ const t0=Math.max(0,s.T0-0.35); S.cams.push({t0,t1:t0+1.3,from:cur*PAGE_H,to:s.page*PAGE_H}); cur=s.page; } });
+}
+function camY(t){ let y=0; for(const c of S.cams){ if(t>=c.t1){ y=c.to; continue; } if(t>c.t0) y=c.from+(c.to-c.from)*ease((t-c.t0)/(c.t1-c.t0)); break; } return y; }
+
+window.init=function(plan,clock){
+  let T=0;
+  plan.scenes.forEach(sec=>{
+    const dur=clock[sec.id]; const b=(BUILD[sec.visual_type]||bBullets);
+    let r; try{ r=b(sec,T,dur); }catch(e){ S.errors.push(sec.id+" build: "+e.message); r={el:h("div",null,esc(sec.slideTitle||sec.id)),full:false}; }
+    r.el.classList.add("sec"); r.el.dataset.id=sec.id; board.appendChild(r.el);
+    if(sec.branch){ r.el.classList.add("branch"); r.el.dataset.q=sec.branch.q; r.el.dataset.i=sec.branch.i; }
+    S.sections.push({id:sec.id,T0:T,dur,el:r.el,full:r.full,branch:sec.branch});
+    add(T,T+0.25,p=>r.el.style.opacity=p);
+    T+=dur;
+  });
+  S.total=T; layout(); S.anims.forEach(a=>{a.f(0); a.last=0;});
+  return {total:T, pages:S.sections[S.sections.length-1].page+1, errors:S.errors, anims:S.anims.length, unanchored:S.unanchored};
+};
+// returns whether anything on screen changed; the DOM is only ever written here,
+// so `false` proves the frame is identical to the previous one (render.py skips it)
+window.setTime=function(t){
+  let changed=false;
+  for(const a of S.anims){ const p=t<=a.t0?0:t>=a.t1?1:(t-a.t0)/(a.t1-a.t0); if(p!==a.last){ if(a.f(p)!==false) changed=true; a.last=p; } }
+  const y=camY(t); if(y!==S.camLast){ board.style.transform=`translateY(${-y}px)`; S.camLast=y; changed=true; }
+  return changed;
+};
+// intervals in which the picture changes; everything else is a held frame
+window.getWindows=function(){ return S.anims.map(a=>[a.t0,a.t1]).concat(S.cams.map(c=>[c.t0,c.t1])); };
+</script></body></html>

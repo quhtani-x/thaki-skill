@@ -1,0 +1,316 @@
+<!doctype html>
+<!-- Style D · "Editorial": HUMAIN light mode. Magazine spread: the narration's key phrases set
+     in big serif kinetic type on the left, a flat Swiss-grid infographic on the right.
+     Deep green #00795A + mint #00D49C on #F5F5F5, no glow. Paints from t alone (lib.js). -->
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,800&family=Inter:wght@400;500;700&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>html,body{margin:0;background:#F5F5F5;overflow:hidden}canvas{display:block}</style>
+</head><body><canvas id="c"></canvas>
+<script src="lib.js"></script>
+<script>
+const FONTS = ["800 120px Fraunces", "600 60px Fraunces", "400 40px Fraunces", "700 30px Inter", "500 28px Inter", "400 26px Inter", "700 30px 'JetBrains Mono'", "500 26px 'JetBrains Mono'"];
+const PAL = { bg: "#F5F5F5", card: "#FFFFFF", muted: "#EEEEEE", border: "#E0E0E0", ink: "#0A0F0D", sub: "#6B6B6B",
+  green: "#00795A", mint: "#00D49C", mid: "#009B72", red: "#B91C1C" };
+const SER = (w, s) => `${w} ${s}px Fraunces`, SANS = (w, s) => `${w} ${s}px Inter`, MONO = (w, s) => `${w} ${s}px 'JetBrains Mono'`;
+const RX = 1010, RW = 820;             // the infographic column
+
+function bg(c, t) {
+  c.fillStyle = PAL.bg; c.fillRect(0, 0, W, H);
+  // the app's light glow, a single soft wash top-right
+  const g = c.createRadialGradient(1800, 0, 0, 1800, 0, 900);
+  g.addColorStop(0, hexA(PAL.mint, .10)); g.addColorStop(.5, hexA(PAL.mid, .04)); g.addColorStop(1, hexA(PAL.green, 0));
+  c.fillStyle = g; c.fillRect(0, 0, W, H);
+  // the page grid: a hairline gutter between the type column and the figure column
+  c.fillStyle = PAL.border; c.fillRect(950, 150, 1, 800);
+}
+function folio(c, S, t) {
+  const n = SC.indexOf(S) + 1, a = P(t, S.start, .6);
+  txt(c, "LEARN INFERENCE", 90, 90, { font: SANS(700, 20), color: PAL.green, alpha: a, ls: 4 });
+  txt(c, "—  " + S.title, 90 + measure(c, "LEARN INFERENCE", SANS(700, 20)) + 15 * 4 + 24, 90, { font: SANS(500, 20), color: PAL.sub, alpha: a });
+  txt(c, String(n).padStart(2, "0") + " / " + SC.length, W - 90, 90, { font: MONO(500, 20), color: PAL.sub, alpha: a, align: "right" });
+  c.save(); c.globalAlpha = a; c.fillStyle = PAL.ink; c.fillRect(90, 110, (W - 180) * P(t, S.start, 1.2, Ez.inOut), 2); c.restore();
+}
+// wrap text to width; returns lines
+function wrap(c, s, font, maxW) {
+  c.save(); c.font = font; const out = []; let line = "";
+  s.split(" ").forEach(w => { const tryL = line ? line + " " + w : w; if (c.measureText(tryL).width > maxW && line) { out.push(line); line = w; } else line = tryL; });
+  if (line) out.push(line); c.restore(); return out;
+}
+// kinetic type column: the current phrase big; earlier ones step up, shrink and grey out
+function kinetic(c, t, items, x = 90, maxW = 800) {
+  const live = items.filter(([t0]) => t >= t0 - .05);
+  if (!live.length) return;
+  let y = 900;
+  for (let k = live.length - 1; k >= 0; k--) {
+    const [t0, s, hl] = live[k], age = live.length - 1 - k;
+    const nxt = live[k + 1] ? live[k + 1][0] : null;
+    const shrink = nxt ? P(t, nxt, .7, Ez.inOut) : 0;
+    const size = age === 0 ? 92 : age === 1 ? lerp(92, 46, shrink) : 46;
+    const font = SER(age === 0 ? 800 : 600, size);
+    const lines = wrap(c, s, font, maxW), lh = size * 1.05;
+    const enter = P(t, t0, .7, Ez.out);
+    y -= lines.length * lh;
+    const alpha = age === 0 ? enter : age === 1 ? lerp(1, .38, shrink) : age === 2 ? .38 * (1 - P(t, live[k + 2][0], .5)) : 0;
+    if (alpha > 0) lines.forEach((ln, i) => {
+      const yy = y + (i + 1) * lh + (age === 0 ? 40 * (1 - enter) : 0);
+      // mask-reveal: each line slides up from behind its own baseline
+      c.save(); c.beginPath(); c.rect(x - 10, yy - size * 1.02, maxW + 40, size * 1.32); c.clip();
+      const off = age === 0 ? size * (1 - P(t, t0 + i * .12, .6, Ez.out)) : 0;
+      const w = txt(c, ln, x, yy + off, { font, color: age === 0 && hl ? PAL.green : PAL.ink, alpha });
+      c.restore();
+      if (age === 0 && hl && i === lines.length - 1) { // a mint highlighter stroke under the newest phrase
+        const hp = P(t, t0 + .5, .6, Ez.inOut); c.save(); c.globalAlpha = alpha * .9; c.fillStyle = PAL.mint; c.fillRect(x, yy + 14, w * hp, 8); c.restore(); }
+    });
+    y -= 26;
+    if (y < 170) break;
+  }
+}
+function num(c, s, x, y, size, col, a, align = "left") { return txt(c, s, x, y, { font: SER(800, size), color: col || PAL.ink, alpha: a, align }); }
+function cap(c, s, x, y, a, o = {}) { return txt(c, s, x, y, Object.assign({ font: SANS(500, 26), color: PAL.sub, alpha: a }, o)); }
+function box(c, x, y, w, h, fill, a = 1, stroke) { if (a <= 0) return; c.save(); c.globalAlpha *= a; rr(c, x, y, w, h, 6); c.fillStyle = fill; c.fill(); if (stroke) { c.strokeStyle = stroke; c.lineWidth = 2; c.stroke(); } c.restore(); }
+function line(c, pts, p, col = PAL.ink, w = 3, head = 0) { c.save(); c.strokeStyle = col; c.lineWidth = w; c.lineCap = "round"; c.lineJoin = "round"; head ? arrow(c, pts, p, head) : polyline(c, pts, p); c.restore(); }
+
+const SCENES = {
+  s01(c, t, S) {
+    const q = id => cue("s01", id);
+    const a = P(t, S.start + .1, 1.2);
+    txt(c, "LEARN INFERENCE · CHAPTERS 0–2", 90, 200, { font: SANS(700, 24), color: PAL.green, alpha: a, ls: 5 });
+    ["How a token", "is made."].forEach((s, i) => {
+      const p = P(t, S.start + .3 + i * .25, .9);
+      c.save(); c.beginPath(); c.rect(80, 230 + i * 170, 1800, 175); c.clip();
+      txt(c, s, 84, 380 + i * 170 + 150 * (1 - p), { font: SER(800, 170), color: i ? PAL.green : PAL.ink }); c.restore();
+    });
+    // the answer, token by token, with hairline token boundaries
+    const toks = ["The", " sky", " looks", " blue", " because", " air", " scatters", " blue", " light", " most", "…"];
+    let x = 90; const y = 820, t0 = q("stream") + .3;
+    cap(c, "Why is the sky blue?", 90, 720, P(t, q("prompt"), .5), { font: SANS(500, 30), color: PAL.ink });
+    toks.forEach((s, i) => {
+      const ti = t0 + (i ? .9 + i * .35 : 0), p = P(t, ti, .25); if (p <= 0) return;
+      const w = txt(c, s, x, y, { font: SER(400, 56), color: i === 0 && t > q("first") ? PAL.green : PAL.ink, alpha: p });
+      c.save(); c.globalAlpha = p * .6; c.fillStyle = PAL.mint; c.fillRect(x + w + 3, y - 52, 2, 68); c.restore();
+      if (i === 0) { const f = P(t, q("first"), .7, Ez.inOut);
+        if (f > 0) { c.save(); c.strokeStyle = PAL.green; c.lineWidth = 4; c.beginPath(); c.ellipse(x + w / 2, y - 18, w / 2 + 26, 50, -.05, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * f); c.stroke(); c.restore();
+          cap(c, "slower", x + w / 2, y + 70, f, { align: "center", color: PAL.green, font: SANS(700, 24) }); } }
+      x += w + 8;
+    });
+    const lp = P(t, q("limit"), .8, Ez.back);
+    if (lp > 0) { num(c, "?", 1700, 860, 300 * clamp(lp, 0, 1.2), PAL.mint, clamp(lp)); }
+  },
+
+  s02(c, t, S) {
+    const q = id => cue("s02", id); folio(c, S, t);
+    kinetic(c, t, [[q("split"), "Text becomes tokens."], [q("ids"), "Each token, a number."], [q("forward"), "A forward pass through the layers.", 1],
+      [q("scores"), "A score for every token."], [q("probs"), "Scores become probabilities."], [q("pick"), "Pick one. Append it.", 1], [q("loop"), "Repeat. That's autoregressive generation.", 1]]);
+    // the loop, as a clean circle with four stations
+    const cx0 = RX + RW / 2, cy0 = 540, R = 270;
+    const st = [["tokens", q("split"), -90], ["layers", q("forward"), 0], ["scores", q("scores"), 90], ["pick + append", q("pick"), 180]];
+    const ring = P(t, q("split"), 1.6, Ez.inOut);
+    c.save(); c.strokeStyle = PAL.border; c.lineWidth = 3; c.beginPath(); c.arc(cx0, cy0, R, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * ring); c.stroke(); c.restore();
+    // progress around the ring follows the narration, then keeps circling
+    const ang = t < q("again") ? (() => { let a = -90; st.forEach(([, t0, d]) => { if (t > t0) a = lerp(a, d, P(t, t0, .8, Ez.inOut)); }); return a; })()
+      : 180 + (t - q("again")) * 140;
+    if (t > q("split")) { c.save(); c.strokeStyle = PAL.green; c.lineWidth = 8; c.lineCap = "round"; c.beginPath();
+      c.arc(cx0, cy0, R, -Math.PI / 2, ang * Math.PI / 180, false); c.stroke(); c.restore();
+      const px = cx0 + R * Math.cos(ang * Math.PI / 180), py = cy0 + R * Math.sin(ang * Math.PI / 180);
+      c.save(); c.fillStyle = PAL.mint; c.beginPath(); c.arc(px, py, 18, 0, 7); c.fill(); c.restore(); }
+    st.forEach(([s, t0, d], i) => {
+      const a = P(t, t0, .5), px = cx0 + (R + 70) * Math.cos(d * Math.PI / 180), py = cy0 + (R + 70) * Math.sin(d * Math.PI / 180);
+      c.save(); c.globalAlpha = a; c.fillStyle = PAL.ink; c.beginPath(); c.arc(cx0 + R * Math.cos(d * Math.PI / 180), cy0 + R * Math.sin(d * Math.PI / 180), 9, 0, 7); c.fill(); c.restore();
+      txt(c, s, px, py + 10, { font: SANS(700, 28), color: PAL.ink, alpha: a, align: i === 1 ? "left" : i === 3 ? "right" : "center" });
+    });
+    // centre: the pass counter
+    const passes = t < q("again") ? (t > q("forward") ? 1 : 0) : 1 + Math.floor((t - q("again")) * 140 / 360) + 1;
+    num(c, String(passes), cx0, cy0 + 40, 140, PAL.green, P(t, q("forward"), .5), "center");
+    cap(c, passes === 1 ? "forward pass" : "forward passes", cx0, cy0 + 90, P(t, q("forward"), .5), { align: "center" });
+    // tiny token chips with IDs, under the ring
+    const ids = [["The", 791], ["sky", 13050], ["is", 374]];
+    ids.forEach(([w, id], i) => { const a = P(t, q("split") + i * .2, .4), x = RX + 170 + i * 170;
+      box(c, x, 960, 150, 46, PAL.card, a, PAL.border); txt(c, w, x + 16, 992, { font: SANS(700, 24), color: PAL.ink, alpha: a });
+      txt(c, String(id), x + 134, 992, { font: MONO(500, 20), color: PAL.green, alpha: P(t, q("ids") + i * .2, .4), align: "right" }); });
+  },
+
+  s03(c, t, S) {
+    const q = id => cue("s03", id); folio(c, S, t);
+    kinetic(c, t, [[q("two"), "Two phases."], [q("prefill"), "Phase one: prefill.", 1], [q("whole"), "The whole prompt, at once."],
+      [q("parallel"), "Every token, every layer, in parallel.", 1], [q("saves"), "Each layer keeps its keys and values."], [q("kv"), "That's the KV cache.", 1], [q("first"), "Out comes token one."]]);
+    tokenGrid(c, t, { rows: 8, prefill: q("parallel"), kv: q("saves"), kvLabel: q("kv"), first: q("first"), appear: q("whole") });
+  },
+
+  s04(c, t, S) {
+    const q = id => cue("s04", id); folio(c, S, t);
+    kinetic(c, t, [[q("decode"), "Phase two: decode.", 1], [q("step"), "One token per step."], [q("reuse"), "Reuse the cache. Don't recompute."],
+      [q("grow"), "The cache grows by one."], [q("stop"), "Until a stop token."], [q("once"), "Prefill: once."], [q("hundreds"), "Decode: hundreds of times.", 1]]);
+    const st = k => k === 0 ? q("step") : k === 1 ? q("grow") : q("repeat") + (k - 2) * .55;
+    tokenGrid(c, t, { rows: 8, prefill: -1e9, kv: -1e9, decodeSteps: [0, 1, 2, 3, 4, 5, 6, 7, 8].map(st), appear: S.start, eos: q("stop") });
+    const o = P(t, q("once"), .6), h = P(t, q("hundreds"), .6);
+    if (o > 0) { num(c, "×1", RX + 40, 990, 72, PAL.ink, o); cap(c, "prefill", RX + 160, 985, o); }
+    if (h > 0) { num(c, "×" + Math.floor(lerp(2, 400, P(t, q("hundreds"), 2, Ez.inOut))), RX + 420, 990, 72, PAL.green, h); cap(c, "decode", RX + 640, 985, h); }
+  },
+
+  s05(c, t, S) {
+    const q = id => cue("s05", id); folio(c, S, t);
+    kinetic(c, t, [[q("numbers"), "Two numbers you can feel."], [q("ttft"), "TTFT: time to first token.", 1], [q("grows"), "Longer prompt, longer wait."],
+      [q("tpot"), "TPOT: time per output token.", 1], [q("total"), "Latency ≈ TTFT + TPOT × (N − 1)"], [q("example"), "200 ms, then 20 ms a token."], [q("ten"), "500 tokens ≈ 10 seconds.", 1]]);
+    // a flat timeline
+    const x0 = RX, y = 430, g = 1 + .6 * Math.sin(Math.PI * clamp((t - q("grows")) / 2.4));
+    const pw = 220 * g, tk = 34;
+    const a = P(t, q("numbers"), .6);
+    box(c, x0, y - 40, pw * P(t, q("numbers") + .2, .8, Ez.inOut), 80, PAL.green, a);
+    txt(c, "prefill", x0 + 16, y + 10, { font: SANS(700, 24), color: "#fff", alpha: a });
+    for (let k = 0; k < 17; k++) { const X = x0 + pw + 8 + k * (tk + 6); if (X > RX + RW) break;
+      box(c, X, y - 40, tk, 80, k ? PAL.mint : PAL.green, P(t, q("numbers") + .8 + k * .06, .3)); }
+    const tp = P(t, q("ttft"), .8, Ez.inOut);
+    if (tp > 0) { line(c, [[x0, y - 70], [x0 + (pw + 8 + tk) * tp, y - 70]], 1, PAL.ink, 3);
+      txt(c, "TTFT", x0, y - 90, { font: MONO(700, 30), color: PAL.ink, alpha: tp }); }
+    const pp = P(t, q("tpot"), .8, Ez.inOut);
+    if (pp > 0) { const X = x0 + pw + 8 + 4 * (tk + 6); line(c, [[X, y + 70], [X + (tk + 6) * pp, y + 70]], 1, PAL.green, 3);
+      txt(c, "TPOT", X, y + 110, { font: MONO(700, 30), color: PAL.green, alpha: pp }); }
+    // the worked example, as a big-number table
+    const e = P(t, q("example"), .6);
+    if (e > 0) {
+      [["200", "ms", "first token", q("example")], ["20", "ms", "every token after", q("twenty")], ["≈ 10", "s", "for 500 tokens", q("ten")]].forEach(([n, u, l, t0], i) => {
+        const a = P(t, t0, .6), x = RX + i * 280;
+        const w = num(c, n, x, 760, 96, i === 2 ? PAL.green : PAL.ink, a); txt(c, u, x + w + 8, 760, { font: SER(400, 44), color: PAL.sub, alpha: a });
+        cap(c, l, x, 810, a);
+      });
+      c.save(); c.globalAlpha = e; c.fillStyle = PAL.ink; c.fillRect(RX, 650, RW, 2); c.restore();
+    }
+  },
+
+  s06(c, t, S) {
+    const q = id => cue("s06", id); folio(c, S, t);
+    kinetic(c, t, [[q("why"), "Why so different?"], [q("gpu"), "A GPU has two budgets."], [q("compute"), "Compute: math per second.", 1],
+      [q("bandwidth"), "Bandwidth: bytes per second.", 1], [q("wait"), "Math waits for data."], [q("ratio"), "Arithmetic intensity.", 1], [q("decides"), "Which runs out first?"]]);
+    const bars = [["COMPUTE", "≈ 1,000", "trillion ops / s", q("compute"), PAL.green], ["BANDWIDTH", "≈ 3", "TB / s", q("bandwidth"), PAL.mint]];
+    bars.forEach(([l, n, u, t0, col], i) => {
+      const a = P(t, t0, .7), x = RX + i * 420, y = 220;
+      txt(c, l, x, y, { font: SANS(700, 22), color: PAL.sub, alpha: a, ls: 3 });
+      const w = num(c, n, x, y + 110, 96, col, a); cap(c, u, x, y + 160, a);
+    });
+    // bytes trickling into a hungry multiplier
+    const fl = P(t, q("move"), .6);
+    box(c, RX, 520, 220, 220, PAL.card, P(t, q("bandwidth"), .6), PAL.border);
+    cap(c, "memory", RX + 110, 770, P(t, q("bandwidth"), .6), { align: "center" });
+    box(c, RX + 600, 540, 180, 180, PAL.green, P(t, q("compute"), .6));
+    txt(c, "×", RX + 690, 660, { font: SER(800, 110), color: "#fff", align: "center", alpha: P(t, q("compute"), .6) });
+    cap(c, "math units", RX + 690, 770, P(t, q("compute"), .6), { align: "center" });
+    for (let k = 0; k < 7; k++) { const f = ((t - q("move")) * .55 + k / 7) % 1; if (fl <= 0 || t < q("move")) break;
+      box(c, lerp(RX + 240, RX + 560, f), 610 + 10 * Math.sin(k * 3), 28, 28, PAL.mint, fl); }
+    const r = P(t, q("ratio"), .7);
+    if (r > 0) { c.save(); c.globalAlpha = r; c.fillStyle = PAL.ink; c.fillRect(RX + 150, 920, 320, 3); c.restore();
+      txt(c, "operations", RX + 310, 900, { font: SER(600, 44), color: PAL.green, align: "center", alpha: r });
+      txt(c, "bytes moved", RX + 310, 970, { font: SER(600, 44), color: PAL.ink, align: "center", alpha: r });
+      txt(c, "= intensity", RX + 500, 940, { font: SER(400, 40), color: PAL.sub, alpha: P(t, q("ratio") + .8, .6) }); }
+  },
+
+  s07(c, t, S) {
+    const q = id => cue("s07", id); folio(c, S, t);
+    kinetic(c, t, [[q("weight"), "In prefill, every weight…"], [q("once"), "…loaded once…"], [q("thousand"), "…used a thousand times.", 1],
+      [q("lot"), "Lots of math per byte."], [q("bound"), "Compute-bound.", 1]]);
+    const wp = P(t, q("weight"), .5); box(c, RX, 300, 80, 80, PAL.mint, wp); cap(c, "1 weight", RX, 420, wp);
+    const tp = P(t, q("thousand"), 2, Ez.inOut);
+    for (let i = 0; i < 1000; i++) { const f = clamp(tp * 1.25 - rnd(i) * .25); if (f <= 0) continue;
+      const k = i % 40, r = i / 40 | 0; box(c, RX + 200 + k * 15, 260 + r * 15, 11, 11, PAL.green, f); }
+    cap(c, "1,000 tokens", RX + 200, 680, P(t, q("thousand"), .5));
+    const lp = P(t, q("lot"), .7);
+    if (lp > 0) { num(c, "1,000", RX, 880, 150, PAL.green, lp); txt(c, "ops per byte", RX + 470, 870, { font: SER(400, 48), color: PAL.sub, alpha: lp }); }
+    stampFlat(c, "COMPUTE-BOUND", RX + 400, 990, P(t, q("bound"), .6));
+  },
+
+  s08(c, t, S) {
+    const q = id => cue("s08", id); folio(c, S, t);
+    kinetic(c, t, [[q("opposite"), "Decode is the opposite."], [q("read"), "Read every weight…"], [q("just"), "…for one token.", 1],
+      [q("model"), "8B params × 2 bytes"], [q("gb"), "= 16 GB per token.", 1], [q("bw"), "At 3 TB/s…"], [q("ms"), "≈ 5.3 ms, minimum."], [q("idle"), "Math units, idle."], [q("bound"), "Memory-bound.", 1]]);
+    // a progress bar of the whole model streaming in, once per token, on repeat
+    const a = P(t, q("read"), .6);
+    cap(c, "weights read for this token", RX, 250, a);
+    box(c, RX, 270, RW, 56, PAL.muted, a);
+    const f = t < q("read") ? 0 : ((t - q("read")) / 2.6) % 1;
+    box(c, RX, 270, RW * f, 56, PAL.mint, a);
+    txt(c, fmt(16 * f, 1) + " / 16 GB", RX + RW, 250, { font: MONO(700, 24), color: PAL.ink, alpha: a * P(t, q("gb"), .5), align: "right" });
+    // the arithmetic in big type
+    const rows = [["8 B × 2 bytes", q("model"), PAL.ink], ["= 16 GB", q("gb"), PAL.green], ["÷ 3 TB/s", q("bw"), PAL.ink], ["≈ 5.3 ms", q("ms"), PAL.green]];
+    rows.forEach(([s, t0, col], i) => num(c, s, RX, 470 + i * 110, 84, col, P(t, t0, .6)));
+    const ip = P(t, q("idle"), .6);
+    if (ip > 0) { cap(c, "math units busy", RX + 520, 470, ip); box(c, RX + 520, 490, 280, 30, PAL.muted, ip); box(c, RX + 520, 490, 280 * .04, 30, PAL.red, ip);
+      txt(c, "~4%", RX + 800, 470, { font: MONO(700, 24), color: PAL.red, align: "right", alpha: ip }); }
+    stampFlat(c, "MEMORY-BOUND", RX + 400, 990, P(t, q("bound"), .6));
+  },
+
+  s09(c, t, S) {
+    const q = id => cue("s09", id); folio(c, S, t);
+    kinetic(c, t, [[q("chart"), "The roofline.", 1], [q("slope"), "Left: climbing with intensity."], [q("memory"), "Memory-bound."],
+      [q("roof"), "Right: a flat ceiling."], [q("compute"), "Compute-bound."], [q("decode"), "Decode: low on the slope."], [q("prefill"), "Prefill: on the roof."], [q("ridge"), "The ridge point.", 1]]);
+    const X0 = RX + 40, X1 = RX + RW, Y0 = 880, Y1 = 220, rx = RX + 420, ry = 330;
+    line(c, [[X0, Y1], [X0, Y0], [X1, Y0]], P(t, q("x"), 1.2, Ez.inOut), PAL.ink, 3);
+    cap(c, "ops / byte →", X1, Y0 + 44, P(t, q("x"), .5), { align: "right" });
+    c.save(); c.translate(X0 - 24, Y1 + 10); c.rotate(-Math.PI / 2); cap(c, "ops / s →", 0, 0, P(t, q("y"), .5), { align: "right" }); c.restore();
+    line(c, [[X0, Y0], [rx, ry]], P(t, q("slope"), 1.4, Ez.inOut), PAL.mint, 10);
+    line(c, [[rx, ry], [X1, ry]], P(t, q("roof"), 1.2, Ez.inOut), PAL.green, 10);
+    cap(c, "memory-bound", X0 + 250, 650, P(t, q("memory"), .5), { color: PAL.mid, font: SANS(700, 26) });
+    cap(c, "compute-bound", rx + 120, ry + 60, P(t, q("compute"), .5), { color: PAL.green, font: SANS(700, 26) });
+    const d = P(t, q("decode"), .6, Ez.back); if (d > 0) { const x = X0 + 90, y = Y0 - (Y0 - ry) * 90 / (rx - X0);
+      c.save(); c.fillStyle = PAL.ink; c.beginPath(); c.arc(x, y, 16 * clamp(d, 0, 1.2), 0, 7); c.fill(); c.restore(); cap(c, "decode", x + 28, y + 8, clamp(d), { color: PAL.ink, font: SANS(700, 28) }); }
+    const p = P(t, q("prefill"), .6, Ez.back); if (p > 0) { const x = X1 - 120;
+      c.save(); c.fillStyle = PAL.ink; c.beginPath(); c.arc(x, ry, 16 * clamp(p, 0, 1.2), 0, 7); c.fill(); c.restore(); cap(c, "prefill", x, ry - 30, clamp(p), { color: PAL.ink, font: SANS(700, 28), align: "center" }); }
+    const r = P(t, q("ridge"), .6); if (r > 0) { c.save(); c.globalAlpha = r; c.strokeStyle = PAL.ink; c.lineWidth = 3; c.beginPath(); c.arc(rx, ry, 28, 0, 7); c.stroke(); c.restore();
+      cap(c, "ridge point", rx, ry - 48, r, { align: "center", color: PAL.ink, font: SER(600, 34) }); }
+  },
+
+  s10(c, t, S) {
+    const q = id => cue("s10", id); folio(c, S, t);
+    const fade = 1 - P(t, q("remember"), .6);
+    if (fade > 0) { c.save(); c.globalAlpha = fade;
+      kinetic(c, t, [[q("picture"), "One picture explains most of it."], [q("ttft"), "Faster first token:", 1], [q("tpot"), "Faster every token:", 1], [q("next"), "Those tools come next."]]);
+      [["TTFT", [["Prefix caching", q("prefix")]], q("ttft")], ["TPOT", [["Quantization", q("quant")], ["Batching", q("batch")], ["Speculative decoding", q("spec")]], q("tpot")]].forEach(([h, its, t0], i) => {
+        const x = RX + i * 420, a = P(t, t0, .6);
+        txt(c, "↓ " + h, x, 260, { font: MONO(700, 40), color: i ? PAL.green : PAL.mid, alpha: a });
+        its.forEach(([s, ti], j) => { const p = P(t, ti, .6); txt(c, s, x, 360 + j * 90, { font: SER(600, 46), color: PAL.ink, alpha: p });
+          c.save(); c.globalAlpha = p; c.fillStyle = PAL.border; c.fillRect(x, 380 + j * 90, 380, 2); c.restore(); });
+      });
+      c.restore(); }
+    const r1 = P(t, q("r1"), .8), r2 = P(t, q("r2"), .8);
+    [["Prefill", "is compute-bound,", "and sets TTFT.", r1, PAL.mid], ["Decode", "is memory-bound,", "and sets TPOT.", r2, PAL.green]].forEach(([a, b, d, p, col], i) => {
+      if (p <= 0) return; const y = 300 + i * 340;
+      c.save(); c.beginPath(); c.rect(80, y - 140, 1800, 330); c.clip();
+      const off = 120 * (1 - Ez.out(p));
+      txt(c, a, 90, y + off, { font: SER(800, 140), color: col }); txt(c, b, 700, y + off - 8, { font: SER(400, 70), color: PAL.ink });
+      txt(c, d, 700, y + 80 + off, { font: SER(400, 70), color: PAL.sub }); c.restore();
+    });
+  },
+};
+function stampFlat(c, s, x, y, p) { if (p <= 0) return; const w = measure(c, s, MONO(700, 40)) + 50;
+  c.save(); c.globalAlpha = clamp(p); box(c, x - w / 2, y - 40, w * Ez.out(p), 80, PAL.ink);
+  c.beginPath(); c.rect(x - w / 2, y - 40, w * Ez.out(p), 80); c.clip(); txt(c, s, x, y + 2, { font: MONO(700, 40), color: PAL.mint, align: "center", base: "middle" }); c.restore(); }
+// token × layer grid for prefill / decode
+function tokenGrid(c, t, o) {
+  const L = 6, cw = 70, ch = 40, gx = RX + 210, gy = 230, gap = 8;
+  const toks = ["What", "is", "the", "capital", "of", "France", "?", "Answer:"];
+  const out = ["Paris", ".", "It", "is", "the", "capital", "city", ".", "<eos>"];
+  const a = P(t, o.appear, .6);
+  for (let l = 0; l < L; l++) cap(c, "L" + (l + 1), gx + l * (cw + gap) + cw / 2, gy - 18, a, { align: "center", font: MONO(500, 20) });
+  const rows = o.decodeSteps ? toks.length + o.decodeSteps.filter(s => t > s).length : toks.length;
+  const rowH = Math.min(ch + gap, 640 / Math.max(rows, 8));
+  for (let r = 0; r < rows; r++) {
+    const isDec = r >= toks.length, k = r - toks.length, word = isDec ? (k === 0 ? "Paris" : out[k - 1] || "") : toks[r];
+    const y = gy + r * rowH, rowA = isDec ? P(t, o.decodeSteps[k], .3) : a;
+    txt(c, isDec ? out[k] : word, gx - 18, y + rowH * .72, { font: SANS(isDec ? 700 : 500, Math.min(24, rowH * .6)), color: isDec ? PAL.green : PAL.ink, align: "right", alpha: rowA });
+    for (let l = 0; l < L; l++) {
+      let f, col = PAL.mint;
+      if (!isDec) f = o.decodeSteps ? 1 : P(t, o.prefill + l * .5, .4);
+      else { f = P(t, o.decodeSteps[k] + l * .07, .12); col = PAL.green; }
+      const kvOn = !isDec ? (o.decodeSteps ? 1 : P(t, o.kv + l * .5 + .2, .3)) : f;
+      box(c, gx + l * (cw + gap), y, cw, rowH - gap, PAL.muted, rowA);
+      if (f > 0) box(c, gx + l * (cw + gap), y, cw, rowH - gap, (o.decodeSteps && !isDec) ? hexA(PAL.mint, .35) : col, f * rowA);
+      if (kvOn > 0 && (o.kv > -1e9 || o.decodeSteps)) { c.save(); c.globalAlpha = kvOn * rowA; c.strokeStyle = PAL.green; c.lineWidth = 2; rr(c, gx + l * (cw + gap) + 3, y + 3, cw - 6, rowH - gap - 6, 4); c.stroke(); c.restore(); }
+    }
+  }
+  if (o.kvLabel) { const p = P(t, o.kvLabel, .6); if (p > 0) { const x = gx + L * (cw + gap) + 20;
+    line(c, [[x, gy], [x + 16, gy], [x + 16, gy + toks.length * rowH - gap], [x, gy + toks.length * rowH - gap]], p, PAL.green, 3);
+    txt(c, "KV cache", x + 34, gy + toks.length * rowH / 2, { font: SER(600, 40), color: PAL.green, alpha: p, base: "middle" }); } }
+  if (o.first) { const p = P(t, o.first, .6, Ez.back); if (p > 0) { const y = gy + toks.length * rowH + 30;
+    box(c, gx, y, 260, 64, PAL.green, clamp(p)); txt(c, "→  Paris", gx + 24, y + 43, { font: SANS(700, 30), color: "#fff", alpha: clamp(p) });
+    cap(c, "first output token", gx + 280, y + 42, clamp(p)); } }
+  if (o.decodeSteps) { const p = P(t, o.decodeSteps[0] - .2, .5); cap(c, "KV cache, reused  →  one new row per step", gx, gy + 690, p, { color: PAL.green, font: SANS(700, 24) }); }
+}
+</script></body></html>

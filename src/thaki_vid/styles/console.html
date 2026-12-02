@@ -1,0 +1,359 @@
+<!doctype html>
+<!-- Style E · "Live Console": one continuous, simulated inference-server dashboard (HUMAIN dark
+     app UI). Requests stream in sync with the narration; GPU compute and bandwidth charts,
+     the request Gantt, the KV-cache gauge and the roofline all read one simulation, so what
+     the charts show is what the voice says. A moving spotlight + callouts guide the eye.
+     Paints from t alone (lib.js contract); the dashboard lives in bg(), scenes add guidance. -->
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap">
+<style>html,body{margin:0;background:#0A0F0D;overflow:hidden}canvas{display:block}</style>
+</head><body><canvas id="c"></canvas>
+<script src="lib.js"></script>
+<script>
+const FONTS = ["800 40px Inter", "700 28px Inter", "600 24px Inter", "500 22px Inter", "400 22px Inter", "700 24px 'JetBrains Mono'", "600 20px 'JetBrains Mono'", "400 18px 'JetBrains Mono'"];
+const PAL = { bg: "#0A0F0D", card: "#141A17", muted: "#1E2622", border: "#2A3530", fg: "#E8EEEB", sub: "#93A49C",
+  lime: "#D0F94A", mint: "#00D49C", red: "#F87171", onp: "#0A0F0D" };
+const F = (w, s) => `${w} ${s}px Inter`, M = (w, s) => `${w} ${s}px 'JetBrains Mono'`;
+// layout
+const R = { chat: [32, 100, 600, 948], m: [656, 100, 1232, 130], gantt: [656, 254, 1232, 306], gpu: [656, 584, 600, 464], roof: [1280, 584, 608, 464] };
+const MC = k => [656 + k * 314, 100, 296, 130];      // metric cards
+
+// ---- the simulation: phases on one clock, built from the narration's cues -----------------
+let PH = [], REQ = [];
+function setup() {
+  const c = (s, n) => cue(s, n);
+  const r1 = { id: "req-0141", prompt: "Why is the sky blue?", arrive: c("s01", "prompt") + .4, pre: [c("s01", "stream") - .2, c("s01", "stream") + .3],
+    toks: "The sky looks blue because air molecules scatter short blue wavelengths of sunlight far more than red ones, so blue light reaches your eyes from every direction.".split(/(?= )/), step: .33 };
+  r1.dec = r1.toks.map((_, k) => r1.pre[1] + k * r1.step);
+  const st4 = k => k === 0 ? c("s04", "step") : k === 1 ? c("s04", "grow") + .8 : c("s04", "repeat") + (k - 2) * .62;
+  const r2 = { id: "req-0142", prompt: "What is the capital of France? Answer:", arrive: c("s03", "whole"), pre: [c("s03", "parallel"), c("s03", "first")],
+    toks: ["Paris", ".", " It", " is", " also", " the", " largest", " city", " in", " France", "."], slow: true };
+  r2.dec = r2.toks.map((_, k) => k === 0 ? c("s03", "first") : st4(k));
+  const r3 = { id: "req-0143", prompt: "Summarise this contract in one paragraph.", arrive: c("s05", "numbers") - .6, pre: [c("s05", "numbers") - .4, c("s05", "numbers") + .6],
+    toks: "The agreement grants a two-year licence, renewable once, with fees due quarterly and a ninety-day termination notice for either party.".split(/(?= )/), step: .28 };
+  r3.dec = r3.toks.map((_, k) => r3.pre[1] + k * r3.step);
+  const r4 = { id: "req-0144", prompt: "[1,000-token document]  Explain clause 7.", arrive: c("s07", "weight") - .3, pre: [c("s07", "once"), c("s08", "opposite") - .4],
+    toks: "Clause seven caps total liability at the fees paid in the previous twelve months, except for breaches of confidentiality or wilful misconduct.".split(/(?= )/), step: .9 };
+  r4.dec = r4.toks.map((_, k) => r4.pre[1] + k * r4.step);
+  REQ = [r1, r2, r3, r4];
+  REQ.forEach((r, i) => { r.end = r.dec[r.dec.length - 1] + .2; r.next = REQ[i + 1] ? REQ[i + 1].arrive : 1e9; });
+}
+function activeReq(t) { let r = REQ[0]; REQ.forEach(q => { if (t >= q.arrive - .3) r = q; }); return r; }
+function phase(t) {
+  const r = activeReq(t);
+  if (t < r.arrive) return "idle";
+  if (t < r.pre[0]) return "queued";
+  if (t < r.pre[1]) return "prefill";
+  if (t < r.end) return "decode";
+  return "idle";
+}
+// utilisation at any instant: a pure function of t (charts sample history from it)
+function util(t) {
+  const p = phase(t), n = (k) => .5 + .5 * Math.sin(t * 7.3 + k) * Math.sin(t * 2.1 + 2 * k);
+  if (p === "prefill") return [.9 + .08 * n(1), .22 + .08 * n(2)];
+  if (p === "decode") return [.04 + .04 * n(3), .88 + .09 * n(4)];
+  return [.01 + .01 * n(5), .02 + .01 * n(6)];
+}
+function kvGB(t) {
+  const r = activeReq(t); if (t < r.pre[0]) return 0;
+  const promptTok = r === REQ[3] ? 1000 : r.prompt.split(" ").length * 1.3;
+  const pre = promptTok * clamp((t - r.pre[0]) / (r.pre[1] - r.pre[0]));
+  const dec = r.dec.filter(d => d <= t).length;
+  if (t > r.end + .4) return 0;
+  return (pre + dec) * 0.000131 * 1000;   // ≈131 KB/token (8B model, fp16, GQA) shown in MB
+}
+
+// ---- dashboard ---------------------------------------------------------------------------
+function card(c, [x, y, w, h], title, o = {}) {
+  rr(c, x, y, w, h, 18); c.fillStyle = PAL.card; c.fill(); c.strokeStyle = o.hot ? PAL.lime : PAL.border; c.lineWidth = o.hot ? 2 : 1.5; c.stroke();
+  if (title) txt(c, title, x + 22, y + 38, { font: F(600, 19), color: PAL.sub, ls: 1.5 });
+}
+function bg(c, t) {
+  c.fillStyle = PAL.bg; c.fillRect(0, 0, W, H);
+  const g = c.createRadialGradient(1700, -100, 0, 1700, -100, 900);
+  g.addColorStop(0, hexA(PAL.lime, .08)); g.addColorStop(1, hexA(PAL.lime, 0)); c.fillStyle = g; c.fillRect(0, 0, W, H);
+  if (!REQ.length) return;
+  // top bar
+  c.save(); c.fillStyle = PAL.lime; c.beginPath(); c.arc(50, 50, 9, 0, 7); c.fill(); c.restore();
+  txt(c, "inference-console", 72, 58, { font: F(700, 24), color: PAL.fg });
+  txt(c, "llama-8b · fp16 · 1 × GPU · 3.35 TB/s · 989 TFLOP/s", 320, 58, { font: M(400, 18), color: PAL.sub });
+  const ph = phase(t), pc = ph === "prefill" ? PAL.mint : ph === "decode" ? PAL.lime : PAL.sub;
+  rr(c, 1640, 30, 248, 42, 21); c.fillStyle = PAL.muted; c.fill();
+  c.save(); c.fillStyle = pc; c.beginPath(); c.arc(1664, 51, 7 + (ph === "idle" ? 0 : Math.sin(t * 8) * 1.5), 0, 7); c.fill(); c.restore();
+  txt(c, ph.toUpperCase(), 1682, 58, { font: M(700, 20), color: pc });
+  const r = activeReq(t); if (r.slow && t > r.arrive && t < r.end) txt(c, "slow motion", 1630, 58, { font: M(400, 16), color: PAL.sub, align: "right" });
+  chat(c, t); metrics(c, t); gantt(c, t); gpu(c, t); roof(c, t);
+}
+function chat(c, t) {
+  card(c, R.chat, "CHAT");
+  const [x, y, w] = R.chat; let yy = y + 80;
+  REQ.filter(r => t >= r.arrive).slice(-2).forEach((r, idx, arr) => {
+    // user bubble
+    const lines = wrapM(c, r.prompt, F(500, 22), w - 140);
+    const bh = lines.length * 30 + 26;
+    rr(c, x + w - 24 - (w - 110), yy, w - 110, bh, 16); c.fillStyle = PAL.muted; c.fill();
+    lines.forEach((l, i) => txt(c, l, x + 110, yy + 36 + i * 30, { font: F(500, 22), color: PAL.fg }));
+    yy += bh + 16;
+    const out = r.toks.filter((_, k) => r.dec[k] <= t).join("");
+    if (t >= r.pre[0]) {
+      const al = out ? wrapM(c, out + (t < r.end ? " ▍" : ""), F(400, 22), w - 90) : [];
+      txt(c, "assistant", x + 26, yy + 18, { font: M(600, 16), color: PAL.lime });
+      if (!out) txt(c, t < r.pre[1] ? "reading prompt…" : "", x + 26, yy + 52, { font: F(400, 22), color: PAL.sub });
+      al.forEach((l, i) => txt(c, l, x + 26, yy + 52 + i * 31, { font: F(400, 22), color: PAL.fg }));
+      yy += 52 + al.length * 31 + 28;
+    }
+    if (idx < arr.length - 1) { c.fillStyle = PAL.border; c.fillRect(x + 22, yy - 10, w - 44, 1); yy += 16; }
+  });
+}
+function wrapM(c, s, font, maxW) { c.save(); c.font = font; const out = []; let line = "";
+  s.split(/(\s+)/).forEach(w => { const tl = line + w; if (c.measureText(tl).width > maxW && line.trim()) { out.push(line.trim()); line = w.trimStart(); } else line = tl; });
+  if (line.trim()) out.push(line.trim()); c.restore(); return out; }
+function metrics(c, t) {
+  const r = activeReq(t), first = r.dec[0], n = r.dec.filter(d => d <= t).length;
+  // displayed values are the real-time equivalents of the (slowed) on-screen timeline
+  const real = { "req-0141": [180, 21], "req-0142": [140, 19], "req-0143": [200, 20], "req-0144": [610, 22] }[r.id];
+  const vals = [
+    ["TTFT", t >= first ? real[0] + " ms" : t > r.pre[0] ? "…" : "—", PAL.mint],
+    ["TPOT", n > 1 ? real[1] + " ms" : "—", PAL.lime],
+    ["TOKENS OUT", String(n), PAL.fg],
+    ["KV CACHE", fmt(kvGB(t), 0) + " MB", PAL.mint]];
+  vals.forEach(([l, v, col], k) => { const b = MC(k); card(c, b, l); txt(c, v, b[0] + 22, b[1] + 100, { font: M(700, 40), color: col }); });
+}
+function gantt(c, t) {
+  card(c, R.gantt, "REQUEST TIMELINE");
+  const [x, y, w, h] = R.gantt, x0 = x + 200, x1 = x + w - 30, span = 14;   // seconds visible
+  const T0 = Math.max(0, t - span * .78), X = tt => x0 + (tt - T0) / span * (x1 - x0);
+  // gridlines
+  for (let s = Math.ceil(T0); s < T0 + span; s++) { const gx = X(s); c.fillStyle = hexA(PAL.border, .6); c.fillRect(gx, y + 60, 1, h - 90); }
+  const rows = REQ.filter(r => r.arrive < t && r.end > T0).slice(-3);
+  rows.forEach((r, i) => {
+    const ry = y + 78 + i * 70;
+    txt(c, r.id, x + 22, ry + 32, { font: M(600, 18), color: PAL.sub });
+    c.save(); c.beginPath(); c.rect(x0, ry, x1 - x0, 50); c.clip();
+    const pa = Math.max(T0, r.pre[0]), pb = Math.min(t, r.pre[1]);
+    if (pb > pa) { rr(c, X(pa), ry + 4, X(pb) - X(pa), 42, 8); c.fillStyle = hexA(PAL.mint, .85); c.fill();
+      if (X(pb) - X(pa) > 90) txt(c, "prefill", X(pa) + 12, ry + 32, { font: M(600, 17), color: PAL.onp }); }
+    r.dec.forEach(d => { if (d > t || d < T0 - 1) return; c.fillStyle = PAL.lime; rr(c, X(d) - 4, ry + 8, Math.max(6, Math.min(26, (r.step || .6) / span * (x1 - x0) - 4)), 34, 4); c.fill(); });
+    c.restore();
+  });
+  c.fillStyle = PAL.fg; c.fillRect(X(t), y + 60, 2, h - 80);
+  txt(c, "now", X(t), y + h - 8, { font: M(400, 15), color: PAL.sub, align: "center" });
+}
+function gpu(c, t) {
+  card(c, R.gpu, "GPU TELEMETRY");
+  const [x, y, w, h] = R.gpu, span = 16;
+  [["compute (SM)", 0, PAL.mint, y + 70], ["memory bandwidth (HBM)", 1, PAL.lime, y + 270]].forEach(([l, k, col, cy]) => {
+    const cx0 = x + 22, cw = w - 44, ch = 150, u = util(t)[k];
+    txt(c, l, cx0, cy + 6, { font: F(500, 19), color: PAL.sub });
+    txt(c, fmt(u * 100) + "%", cx0 + cw, cy + 6, { font: M(700, 24), color: col, align: "right" });
+    c.save(); c.translate(0, cy + 22); c.fillStyle = PAL.muted; c.fillRect(cx0, 0, cw, ch);
+    c.beginPath(); c.moveTo(cx0, ch);
+    for (let i = 0; i <= 150; i++) { const tt = t - span + span * i / 150, v = tt < 0 ? 0 : util(tt)[k]; c.lineTo(cx0 + cw * i / 150, ch - v * ch); }
+    c.lineTo(cx0 + cw, ch); c.closePath(); c.fillStyle = hexA(col, .25); c.fill();
+    c.beginPath(); for (let i = 0; i <= 150; i++) { const tt = t - span + span * i / 150, v = tt < 0 ? 0 : util(tt)[k]; c[i ? "lineTo" : "moveTo"](cx0 + cw * i / 150, ch - v * ch); }
+    c.strokeStyle = col; c.lineWidth = 2.5; c.stroke(); c.restore();
+  });
+}
+function roof(c, t) {
+  card(c, R.roof, "ROOFLINE  ·  where this request runs");
+  const [x, y, w, h] = R.roof, X0 = x + 70, X1 = x + w - 30, Y0 = y + h - 60, Y1 = y + 80, rx = X0 + (X1 - X0) * .55, ry = Y1 + 30;
+  c.strokeStyle = PAL.border; c.lineWidth = 2; c.beginPath(); c.moveTo(X0, Y1); c.lineTo(X0, Y0); c.lineTo(X1, Y0); c.stroke();
+  c.strokeStyle = PAL.mint; c.lineWidth = 4; c.beginPath(); c.moveTo(X0, Y0 - 4); c.lineTo(rx, ry); c.stroke();
+  c.strokeStyle = PAL.lime; c.beginPath(); c.moveTo(rx, ry); c.lineTo(X1, ry); c.stroke();
+  txt(c, "ops / byte →", X1, Y0 + 34, { font: M(400, 16), color: PAL.sub, align: "right" });
+  const ph = phase(t);
+  const tgt = ph === "prefill" ? [X1 - 90, ry] : ph === "decode" ? [X0 + 50, Y0 - 4 - (Y0 - ry) * 50 / (rx - X0)] : null;
+  if (tgt) { c.save(); c.fillStyle = ph === "prefill" ? PAL.mint : PAL.lime; c.beginPath(); c.arc(tgt[0], tgt[1], 12 + 2 * Math.sin(t * 6), 0, 7); c.fill(); c.restore();
+    txt(c, ph, tgt[0] + (ph === "prefill" ? 0 : 22), tgt[1] - 22, { font: M(600, 18), color: PAL.fg, align: ph === "prefill" ? "center" : "left" }); }
+}
+
+// ---- guidance layer: spotlight + callouts + overlay cards ---------------------------------
+function spot(c, t, steps) {
+  // steps: [[t0, rect|null], ...]; the hole glides between rects
+  let cur = null, prev = null, t0 = -1;
+  steps.forEach(([ts, r]) => { if (t >= ts) { prev = cur; cur = r; t0 = ts; } });
+  if (!cur) return;
+  const p = P(t, t0, .7, Ez.inOut), from = prev || [0, 0, W, H];
+  const r = cur.map((v, i) => lerp(from[i], v, p)), pad = 10;
+  if (r[2] < 4) { c.save(); c.fillStyle = "rgba(4,6,5,.62)"; c.fillRect(0, 0, W, H); c.restore(); return; }
+  c.save(); c.fillStyle = "rgba(4,6,5,.62)"; c.beginPath(); c.rect(0, 0, W, H);
+  rr(c, r[0] - pad, r[1] - pad, r[2] + 2 * pad, r[3] + 2 * pad, 22); c.fill("evenodd");
+  rr(c, r[0] - pad, r[1] - pad, r[2] + 2 * pad, r[3] + 2 * pad, 22); c.strokeStyle = PAL.lime; c.lineWidth = 3; c.stroke(); c.restore();
+}
+function note(c, t, t0, t1, x, y, title, body, w = 520) {
+  if (!title) return;
+  const a = P(t, t0, .5) * (1 - P(t, t1 - .4, .4)); if (a <= 0) return;
+  const lines = wrapM(c, body, F(400, 23), w - 48), h = 74 + lines.length * 32;
+  c.save(); c.globalAlpha = a; c.translate(0, 16 * (1 - a));
+  rr(c, x, y, w, h, 18); c.fillStyle = PAL.lime; c.fill();
+  txt(c, title, x + 24, y + 44, { font: F(800, 26), color: PAL.onp });
+  lines.forEach((l, i) => txt(c, l, x + 24, y + 84 + i * 32, { font: F(500, 23), color: PAL.onp }));
+  c.restore();
+}
+// callouts for a scene: [[cueTime, x, y, title, body, w?], ...]; each one stays until the next
+function notes(c, t, S, list) {
+  list.forEach((n, i) => { const t1 = list[i + 1] ? list[i + 1][0] : S.start + S.dur + .4; note(c, t, n[0], t1, n[1], n[2], n[3], n[4], n[5]); });
+}
+function panel(c, t0, t1, t, x, y, w, h, draw) {
+  const a = P(t, t0, .5) * (1 - P(t, t1 - .4, .4)); if (a <= 0) return;
+  c.save(); c.globalAlpha = a; c.translate(0, 20 * (1 - a));
+  rr(c, x, y, w, h, 22); c.fillStyle = PAL.card; c.shadowColor = "rgba(0,0,0,.6)"; c.shadowBlur = 40; c.fill(); c.shadowBlur = 0;
+  c.strokeStyle = PAL.lime; c.lineWidth = 2; c.stroke(); draw(c); c.restore();
+}
+
+const SCENES = {
+  s01(c, t, S) {
+    const q = n => cue("s01", n);
+    spot(c, t, [[q("prompt") + 2.4, R.chat], [q("follow"), R.gantt], [q("first"), MC(0)], [q("limit"), R.gpu]]);
+    const a = 1 - P(t, q("prompt") + 2.2, .7);
+    if (a > 0) { c.save(); c.globalAlpha = a; c.fillStyle = "rgba(4,6,5,.82)"; c.fillRect(0, 0, W, H);
+      txt(c, "How a Token Is Made", W / 2, 500, { font: F(800, 96), color: PAL.fg, align: "center" });
+      txt(c, "LEARN INFERENCE · CHAPTERS 0–2  ·  a live look inside the server", W / 2, 570, { font: M(600, 22), color: PAL.lime, align: "center" }); c.restore(); }
+    notes(c, t, S, [[q("stream"), 680, 640, "Streaming", "The reply arrives one token at a time."],
+      [q("follow"), 680, 640, "One request", "We follow a single request through the engine."],
+      [q("first"), 980, 260, "The first one is slower", "Time to first token is its own number."],
+      [q("limit"), 1300, 640, "What limits speed?", "The answer is down here, in the GPU."]]);
+  },
+  s02(c, t, S) {
+    const q = n => cue("s02", n);
+    spot(c, t, [[q("split"), [0, 0, 0, 0]]]);
+    panel(c, q("split") - .2, S.start + S.dur + .3, t, 360, 150, 1200, 800, c => {
+      txt(c, "INSIDE ONE STEP", 400, 210, { font: F(600, 19), color: PAL.sub, ls: 2 });
+      // tokens + ids
+      const toks = [["The", 791], [" sky", 13050], [" is", 374]];
+      let x = 400; toks.forEach(([w, id], i) => { const a = P(t, q("split") + i * .2, .4);
+        rr(c, x, 250, 150, 64, 12); c.fillStyle = hexA(PAL.mint, .15 * a); c.fill(); c.strokeStyle = hexA(PAL.mint, a); c.lineWidth = 2; c.stroke();
+        txt(c, w.trim(), x + 18, 292, { font: F(700, 26), color: PAL.fg, alpha: a });
+        txt(c, String(id), x + 136, 292, { font: M(600, 18), color: PAL.lime, align: "right", alpha: P(t, q("ids") + i * .2, .4) }); x += 166; });
+      // layers
+      const lp = P(t, q("forward"), .6); const L = 10;
+      for (let k = 0; k < L; k++) { const a = clamp(lp * L - k); const pulse = [q("forward") + .3, q("again"), q("loop") + .4].reduce((m, s0) => { const f = (t - s0) / 1.4; return f > 0 && f < 1.1 ? Math.max(m, clamp(1 - Math.abs(f * L - k - .5))) : m; }, 0);
+        rr(c, 400 + k * 52, 370, 40, 220, 8); c.fillStyle = mix(PAL.muted, PAL.mint, pulse * .9); c.globalAlpha = a; c.fill(); c.globalAlpha = 1; }
+      txt(c, "transformer layers  ·  mostly matrix multiplication", 400, 630, { font: F(500, 22), color: PAL.sub, alpha: P(t, q("layers"), .5) });
+      // logits -> probs
+      const vocab = ["blue", "clear", "grey", "dark", "red"], logit = [7.1, 5.9, 5.2, 4.8, 3.1];
+      const z = logit.map(Math.exp), Z = z.reduce((a, b) => a + b), pr = P(t, q("probs"), 1, Ez.inOut), sp = P(t, q("scores"), .6);
+      vocab.forEach((v, i) => { const yy = 380 + i * 46, wv = lerp(logit[i] / 7.1, z[i] / Z / (z[0] / Z), pr) * 280 * sp, hot = i === 0 && t > q("pick");
+        txt(c, v, 1000, yy + 24, { font: M(600, 20), color: hot ? PAL.lime : PAL.fg, alpha: sp });
+        rr(c, 1090, yy + 4, Math.max(2, wv), 28, 6); c.fillStyle = hot ? PAL.lime : hexA(PAL.mint, .7); c.globalAlpha = sp; c.fill(); c.globalAlpha = 1;
+        txt(c, pr > .5 ? fmt(z[i] / Z * 100) + "%" : fmt(logit[i], 1), 1440, yy + 25, { font: M(600, 18), color: PAL.sub, align: "right", alpha: sp }); });
+      txt(c, pr > .5 ? "probabilities" : "scores (logits)", 1000, 360, { font: F(600, 19), color: PAL.sub, alpha: sp });
+      // sequence + loop
+      const ap = P(t, q("append"), .6);
+      txt(c, "The sky is", 400, 720, { font: F(700, 34), color: PAL.fg, alpha: P(t, q("pick") - .5, .5) });
+      txt(c, " blue", 400 + measure(c, "The sky is", F(700, 34)), 720, { font: F(700, 34), color: PAL.lime, alpha: ap });
+      const lo = P(t, q("again"), .8, Ez.inOut);
+      c.strokeStyle = PAL.lime; c.lineWidth = 3; arrow(c, [[392, 708], [368, 708], [368, 480], [394, 480]], lo, 14);
+      const lb = P(t, q("loop"), .6);
+      if (lb > 0) { rr(c, 400, 790, 740, 100, 16); c.fillStyle = PAL.lime; c.globalAlpha = lb; c.fill(); c.globalAlpha = 1;
+        txt(c, "Autoregressive generation", 430, 836, { font: F(800, 30), color: PAL.onp, alpha: lb });
+        txt(c, "one forward pass for every new token", 430, 872, { font: F(500, 22), color: PAL.onp, alpha: lb }); }
+    });
+  },
+  s03(c, t, S) {
+    const q = n => cue("s03", n);
+    spot(c, t, [[q("two"), R.gantt], [q("whole"), R.chat], [q("parallel"), R.gpu], [q("saves"), MC(3)], [q("first"), R.chat]]);
+    notes(c, t, S, [[q("prefill"), 1300, 600, "Phase 1 · Prefill", "The whole prompt is read at once."],
+      [q("parallel"), 1300, 600, "All tokens in parallel", "One big matrix multiplication. Watch compute jump while bandwidth stays low."],
+      [q("saves"), 990, 270, "KV cache", "Every layer stores the keys and values of every prompt token."],
+      [q("first"), 680, 640, "Token #1", "Prefill ends by producing the first output token: “Paris”."]]);
+  },
+  s04(c, t, S) {
+    const q = n => cue("s04", n);
+    spot(c, t, [[q("decode"), R.gantt], [q("newest"), R.gpu], [q("grow"), MC(3)], [q("repeat"), R.chat], [q("once"), R.gantt]]);
+    notes(c, t, S, [[q("step"), 1300, 600, "Phase 2 · Decode", "One token per step. Each step runs only the newest token."],
+      [q("reuse"), 1300, 600, "Reuse, don't recompute", "The cache holds the prompt. Now bandwidth is busy and compute sits low."],
+      [q("grow"), 990, 270, "The cache grows", "Each new token adds its own keys and values."],
+      [q("repeat"), 680, 640, "Repeat until stop", "Step after step, until a stop token or the length limit."],
+      [q("once"), 900, 600, "Once vs. hundreds", "Prefill runs once per request. Decode runs once per output token."]]);
+  },
+  s05(c, t, S) {
+    const q = n => cue("s05", n);
+    spot(c, t, [[q("numbers"), [656, 100, 610, 130]], [q("ttft"), MC(0)], [q("tpot"), MC(1)], [q("total"), [0, 0, 0, 0]]]);
+    notes(c, t, S, [[q("ttft"), 980, 270, "TTFT · time to first token", "The wait before the first word. Mostly prefill, so it grows with prompt length."],
+      [q("tpot"), 1300, 270, "TPOT · time per output token", "The gap between every token after that. Set by decode."], [q("total") - .3]]);
+    panel(c, q("total") - .1, S.start + S.dur + .3, t, 460, 260, 1000, 560, c => {
+      txt(c, "LATENCY", 500, 320, { font: F(600, 19), color: PAL.sub, ls: 2 });
+      txt(c, "total ≈ TTFT + TPOT × (N − 1)", 500, 400, { font: M(700, 40), color: PAL.fg });
+      const rows = [["TTFT", "200 ms", q("example")], ["TPOT", "20 ms", q("twenty")], ["N", "500 tokens", q("twenty") + .8]];
+      rows.forEach(([k, v, t0], i) => { const a = P(t, t0, .5); txt(c, k, 500, 490 + i * 56, { font: M(600, 26), color: PAL.sub, alpha: a }); txt(c, v, 700, 490 + i * 56, { font: M(700, 30), color: i ? PAL.lime : PAL.mint, alpha: a }); });
+      const tn = P(t, q("ten"), 1.2);
+      if (tn > 0) { txt(c, "0.2 + 0.02 × 499 =", 500, 720, { font: M(600, 28), color: PAL.sub, alpha: clamp(tn * 3) });
+        txt(c, fmt(lerp(0, 10.18, tn), 2) + " s", 900, 726, { font: M(700, 56), color: PAL.lime, alpha: clamp(tn * 3) }); }
+    });
+  },
+  s06(c, t, S) {
+    const q = n => cue("s06", n);
+    spot(c, t, [[q("why"), R.gpu], [q("ratio"), [0, 0, 0, 0]]]);
+    notes(c, t, S, [[q("compute"), 1300, 600, "Resource 1 · Compute", "How many math operations per second: about 989 trillion here."],
+      [q("bandwidth"), 1300, 600, "Resource 2 · Bandwidth", "How many bytes per second reach the math units from memory: 3.35 TB/s."],
+      [q("wait"), 1300, 600, "Math waits for data", "An operation can't start until its numbers arrive."], [q("ratio") - .3]]);
+    panel(c, q("ratio") - .1, S.start + S.dur + .3, t, 560, 300, 800, 440, c => {
+      txt(c, "ARITHMETIC INTENSITY", 600, 360, { font: F(600, 19), color: PAL.sub, ls: 2 });
+      txt(c, "operations", 960, 470, { font: M(700, 44), color: PAL.mint, align: "center" });
+      c.fillStyle = PAL.fg; c.fillRect(760, 495, 400, 3);
+      txt(c, "bytes moved", 960, 560, { font: M(700, 44), color: PAL.lime, align: "center" });
+      txt(c, "ridge ≈ 989 T / 3.35 T ≈ 295 ops per byte", 960, 660, { font: M(400, 22), color: PAL.sub, align: "center", alpha: P(t, q("decides"), .5) });
+    });
+  },
+  s07(c, t, S) {
+    const q = n => cue("s07", n);
+    spot(c, t, [[q("weight"), R.chat], [q("thousand"), R.gpu], [q("bound"), R.roof]]);
+    notes(c, t, S, [[q("weight"), 680, 640, "A 1,000-token prompt", "Every weight is loaded once, then used for all 1,000 tokens."],
+      [q("lot"), 1300, 600, "≈ 1,000 ops per byte", "Far above the ridge. Compute pegged, bandwidth to spare."],
+      [q("bound"), 660, 640, "Compute-bound", "Prefill sits on the flat roof."]]);
+  },
+  s08(c, t, S) {
+    const q = n => cue("s08", n);
+    spot(c, t, [[q("opposite"), R.gpu], [q("model"), [0, 0, 0, 0]], [q("idle"), R.gpu], [q("bound"), R.roof]]);
+    notes(c, t, S, [[q("read"), 1300, 600, "Every weight, every token", "Plus the whole KV cache, each used for one token. Bandwidth pegged, compute idle."], [q("model") - .3],
+      [q("idle"), 1300, 600, "Math units idle", "≈ 4% compute busy while memory streams."],
+      [q("bound"), 660, 640, "Memory-bound", "Decode sits low on the slope."]]);
+    panel(c, q("model") - .1, q("idle") + .2, t, 520, 260, 880, 520, c => {
+      txt(c, "ONE DECODE STEP", 560, 320, { font: F(600, 19), color: PAL.sub, ls: 2 });
+      const rows = [["8 B params × 2 bytes", q("model"), PAL.fg], ["= 16 GB per token", q("gb"), PAL.mint], ["÷ 3 TB/s", q("bw"), PAL.fg]];
+      rows.forEach(([s, t0, col], i) => txt(c, s, 560, 410 + i * 70, { font: M(700, 40), color: col, alpha: P(t, t0, .5) }));
+      const m = P(t, q("ms"), 1.2);
+      if (m > 0) txt(c, "≈ " + fmt(lerp(0, 5.3, m), 1) + " ms  minimum", 560, 690, { font: M(700, 56), color: PAL.lime, alpha: clamp(m * 3) });
+    });
+  },
+  s09(c, t, S) {
+    const q = n => cue("s09", n);
+    spot(c, t, [[q("chart"), R.roof]]);
+    notes(c, t, S, [[q("x"), 660, 600, "Reading the roofline", "Across: ops per byte. Up: the performance we can reach."],
+      [q("slope"), 660, 600, "The slope: memory-bound", "Performance climbs as intensity grows."],
+      [q("roof"), 660, 600, "The roof: compute-bound", "A flat ceiling set by the math units."],
+      [q("decode"), 660, 600, "Decode → low on the slope", "Prefill → up on the roof."],
+      [q("ridge"), 660, 600, "The ridge point", "Where the two lines meet: ≈ 295 ops per byte on this GPU."]]);
+    // markers on the panel itself
+    const [x, y, w, h] = R.roof, X0 = x + 70, X1 = x + w - 30, Y0 = y + h - 60, Y1 = y + 80, rx = X0 + (X1 - X0) * .55, ry = Y1 + 30;
+    const d = P(t, q("decode"), .5), p = P(t, q("prefill"), .5), r = P(t, q("ridge"), .5);
+    if (d > 0) { const dx = X0 + 50, dy = Y0 - 4 - (Y0 - ry) * 50 / (rx - X0); c.save(); c.globalAlpha = d; c.fillStyle = PAL.lime; c.beginPath(); c.arc(dx, dy, 12, 0, 7); c.fill(); c.restore(); txt(c, "decode", dx + 22, dy - 18, { font: M(600, 18), color: PAL.fg, alpha: d }); }
+    if (p > 0) { c.save(); c.globalAlpha = p; c.fillStyle = PAL.mint; c.beginPath(); c.arc(X1 - 90, ry, 12, 0, 7); c.fill(); c.restore(); txt(c, "prefill", X1 - 90, ry - 22, { font: M(600, 18), color: PAL.fg, align: "center", alpha: p }); }
+    if (r > 0) { c.save(); c.globalAlpha = r; c.strokeStyle = PAL.fg; c.lineWidth = 3; c.beginPath(); c.arc(rx, ry, 20, 0, 7); c.stroke(); c.restore(); }
+  },
+  s10(c, t, S) {
+    const q = n => cue("s10", n);
+    spot(c, t, [[q("picture"), [0, 0, 0, 0]]]);
+    panel(c, q("picture") - .1, q("remember") + .2, t, 360, 150, 1200, 780, c => {
+      txt(c, "OPTIMISATION LEVERS", 400, 210, { font: F(600, 19), color: PAL.sub, ls: 2 });
+      const items = [["Prefix caching", "skip prefill for a shared prompt", "TTFT", q("prefix")], ["Quantization", "fewer bytes per weight", "TPOT", q("quant")],
+        ["Batching", "more users per byte read", "TPOT", q("batch")], ["Speculative decoding", "several tokens per weight pass", "TPOT", q("spec")]];
+      items.forEach(([n, d, m, t0], i) => { const yy = 260 + i * 140, on = P(t, t0, .4);
+        rr(c, 400, yy, 1120, 112, 18); c.fillStyle = PAL.muted; c.fill();
+        txt(c, n, 440, yy + 50, { font: F(700, 32), color: PAL.fg }); txt(c, d, 440, yy + 86, { font: F(400, 22), color: PAL.sub });
+        txt(c, "↓ " + m, 1260, yy + 66, { font: M(700, 26), color: m === "TTFT" ? PAL.mint : PAL.lime, align: "right", alpha: .3 + .7 * on });
+        rr(c, 1320, yy + 34, 88, 44, 22); c.fillStyle = mix(PAL.border, PAL.lime, on); c.fill();
+        c.fillStyle = on > .5 ? PAL.onp : PAL.fg; c.beginPath(); c.arc(lerp(1342, 1386, on), yy + 56, 16, 0, 7); c.fill(); });
+      txt(c, "Coming next · Chapter 5: making it fast", 400, 860, { font: F(500, 24), color: PAL.sub, alpha: P(t, q("next"), .5) });
+    });
+    const r1 = P(t, q("r1"), .6), r2 = P(t, q("r2"), .6);
+    if (r1 > 0) { c.save(); c.fillStyle = "rgba(4,6,5,.6)"; c.globalAlpha = r1; c.fillRect(0, 0, W, H); c.restore(); }
+    [["PREFILL", "compute-bound", "→ sets TTFT", PAL.mint, r1, 260], ["DECODE", "memory-bound", "→ sets TPOT", PAL.lime, r2, 1000]].forEach(([a, b, d, col, p, x]) => {
+      if (p <= 0) return; c.save(); c.globalAlpha = p; c.translate(0, 24 * (1 - p));
+      rr(c, x, 330, 660, 400, 26); c.fillStyle = PAL.card; c.fill(); c.strokeStyle = col; c.lineWidth = 3; c.stroke();
+      txt(c, a, x + 50, 440, { font: M(700, 56), color: col }); txt(c, b, x + 50, 540, { font: F(800, 54), color: PAL.fg }); txt(c, d, x + 50, 640, { font: M(600, 36), color: PAL.sub });
+      c.restore(); });
+  },
+};
+</script></body></html>

@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "thaki-vid-gen"
+version = "0.1.0"
+description = "Narrated explainer videos in five visual styles (whiteboard, 3Blue1Brown-style Manim, neon, editorial, live console), voiced once with ElevenLabs and synced word by word."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["playwright>=1.40", "requests>=2.28"]
+
+[project.optional-dependencies]
+3b1b = ["manim>=0.18"]
+dev = ["pytest>=7"]
+
+[project.scripts]
+thaki-vid = "thaki_vid.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+thaki_vid = ["styles/*", "templates/*", "whiteboard/*.html", "whiteboard/*.css", "whiteboard/vendor/*", "whiteboard/vendor/fonts/*"]

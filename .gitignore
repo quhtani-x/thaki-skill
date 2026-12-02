@@ -1,0 +1,15 @@
+__pycache__/
+*.egg-info/
+build/
+dist/
+.venv/
+.env
+# render work dirs
+work/
+*.mp4
+*.m4a
+tts/
+stills_*/
+media/
+manim_clips/
+wb_job/

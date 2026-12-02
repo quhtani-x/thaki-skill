@@ -1,0 +1,466 @@
+<!doctype html>
+<!-- Style C · "Neon Circuit": HUMAIN dark mode. Lime #D0F94A + mint #00D49C on #0A0F0D,
+     glowing schematic diagrams, data as particles. Paints from t alone (lib.js contract). -->
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;600;800&display=swap">
+<style>html,body{margin:0;background:#0A0F0D;overflow:hidden}canvas{display:block}</style>
+</head><body><canvas id="c"></canvas>
+<script src="lib.js"></script>
+<script>
+const FONTS = ["700 80px 'Space Grotesk'", "500 30px 'Space Grotesk'", "400 30px 'Space Grotesk'", "600 28px 'JetBrains Mono'", "400 24px 'JetBrains Mono'", "800 40px 'JetBrains Mono'"];
+const PAL = { bg: "#0A0F0D", card: "#141A17", muted: "#1E2622", border: "#2A3530", fg: "#E8EEEB", sub: "#93A49C",
+  lime: "#D0F94A", mint: "#00D49C", g2: "#95B432", g3: "#60781D", red: "#F87171" };
+// default sizes per weight; callers that need another size .replace() the px value
+const HS = { 700: 80, 500: 34, 400: 30 }, MS = { 800: 40, 600: 28, 400: 24 };
+const HF = (w, s) => `${w} ${s || HS[w]}px 'Space Grotesk'`, MF = (w, s) => `${w} ${s || MS[w]}px 'JetBrains Mono'`;
+
+function bg(c, t) {
+  c.fillStyle = PAL.bg; c.fillRect(0, 0, W, H);
+  // the app's dark glow: lime -> #95B432 -> #60781D, very low, slowly breathing
+  const gx = 1500 + 120 * Math.sin(t * .07), gy = -80 + 60 * Math.cos(t * .05);
+  const g = c.createRadialGradient(gx, gy, 0, gx, gy, 1100);
+  g.addColorStop(0, hexA(PAL.lime, .13)); g.addColorStop(.45, hexA(PAL.g2, .06)); g.addColorStop(1, hexA(PAL.g3, 0));
+  c.fillStyle = g; c.fillRect(0, 0, W, H);
+  c.fillStyle = hexA(PAL.sub, .16);
+  for (let x = 40; x < W; x += 48) for (let y = 40; y < H; y += 48) c.fillRect(x - 1, y - 1, 2, 2);
+}
+// scene kicker: number + title, top-left
+function kicker(c, S, t) {
+  const n = SC.indexOf(S) + 1, p = P(t, S.start, .8);
+  txt(c, String(n).padStart(2, "0"), 96, 112, { font: MF(800) , color: PAL.lime, alpha: p, glow: hexA(PAL.lime, .6) });
+  c.save(); c.globalAlpha = p; c.fillStyle = PAL.lime; c.fillRect(160, 98, 60 * p, 3); c.restore();
+  txt(c, S.title.toUpperCase(), 236, 110, { font: MF(600), color: PAL.fg, alpha: p, ls: 3 });
+}
+function pill(c, x, y, label, o = {}) {
+  const font = o.font || MF(600), w = measure(c, label, font) + 36, h = o.h || 56, col = o.color || PAL.lime;
+  c.save(); c.globalAlpha *= (o.alpha ?? 1);
+  if (o.glow !== false) { c.shadowColor = hexA(col, .55); c.shadowBlur = o.blur ?? 22; }
+  rr(c, x, y - h / 2, w, h, 12); c.fillStyle = o.fill || PAL.card; c.fill(); c.shadowBlur = 0;
+  c.lineWidth = 2; c.strokeStyle = col; c.stroke();
+  txt(c, label, x + 18, y + 1, { font, color: o.text || PAL.fg, base: "middle" }); c.restore(); return w;
+}
+function glowLine(c, pts, p, col = PAL.lime, w = 3, head = 0) {
+  c.save(); c.strokeStyle = col; c.lineWidth = w; c.lineCap = "round"; c.lineJoin = "round"; c.shadowColor = col; c.shadowBlur = 14;
+  head ? arrow(c, pts, p, head) : polyline(c, pts, p); c.restore();
+}
+function label(c, s, x, y, p, o = {}) { txt(c, s, x, y, Object.assign({ font: HF(500), color: PAL.sub, alpha: p }, o)); }
+function stamp(c, s, x, y, p, col = PAL.lime) {
+  if (p <= 0) return; const sc = lerp(1.6, 1, Ez.back(p));
+  c.save(); c.translate(x, y); c.scale(sc, sc); c.rotate(-.04); c.globalAlpha *= clamp(p * 2);
+  const w = measure(c, s, MF(800)) + 60; rr(c, -w / 2, -48, w, 96, 14); c.lineWidth = 5; c.strokeStyle = col; c.shadowColor = col; c.shadowBlur = 30; c.stroke();
+  c.shadowBlur = 0; txt(c, s, 0, 4, { font: MF(800), color: col, align: "center", base: "middle", glow: col }); c.restore();
+}
+// layer stack: n vertical slabs between x0..x1; `lit(k)` returns 0..1 glow per layer
+function stack(c, x0, y, w, h, n, lit, p = 1) {
+  const gap = 14, sw = (w - gap * (n - 1)) / n;
+  for (let k = 0; k < n; k++) {
+    const a = clamp(p * n - k), x = x0 + k * (sw + gap), L = lit ? lit(k) : 0;
+    if (a <= 0) continue;
+    c.save(); c.globalAlpha *= a; rr(c, x, y, sw, h, 10);
+    c.fillStyle = mix(PAL.card, "#2c3a18", L); c.fill();
+    c.lineWidth = 2; c.strokeStyle = L > .05 ? PAL.lime : PAL.border; if (L > .05) { c.shadowColor = PAL.lime; c.shadowBlur = 24 * L; }
+    c.stroke(); c.restore();
+  }
+  return sw;
+}
+function kvGrid(c, x, y, cols, rows, cw, ch, fill, o = {}) {
+  for (let r = 0; r < rows; r++) for (let k = 0; k < cols; k++) {
+    const f = fill(k, r); if (f <= 0 && !o.ghost) continue;
+    c.save(); rr(c, x + k * (cw + 6), y + r * (ch + 6), cw, ch, 4);
+    if (f > 0) { c.globalAlpha *= f; c.fillStyle = (o.col && o.col(k, r)) || PAL.mint; c.shadowColor = c.fillStyle; c.shadowBlur = 10; c.fill(); }
+    else { c.strokeStyle = PAL.border; c.lineWidth = 1.5; c.stroke(); }
+    c.restore();
+  }
+}
+// a typed string, characters appear at `cps` from t0
+function typed(s, t, t0, cps = 26) { return s.slice(0, Math.max(0, Math.floor((t - t0) * cps))); }
+
+const SCENES = {
+  s01(c, t, S) {
+    const q = id => cue("s01", id);
+    const pt = P(t, S.start + .2, 1.4);
+    c.save(); c.globalAlpha = pt;
+    txt(c, "How a Token Is Made", W / 2, 300 + 30 * (1 - pt), { font: HF(700), color: PAL.fg, align: "center", glow: hexA(PAL.lime, .35), blur: 40 });
+    txt(c, TL.subtitle.toUpperCase(), W / 2, 360, { font: MF(400), color: PAL.lime, align: "center", ls: 4 });
+    c.restore();
+    // prompt box
+    const pp = P(t, q("prompt"), .7);
+    c.save(); c.globalAlpha = pp; rr(c, 360, 450, 1200, 96, 18); c.fillStyle = PAL.card; c.fill(); c.strokeStyle = PAL.border; c.lineWidth = 2; c.stroke();
+    txt(c, "›", 396, 510, { font: MF(800), color: PAL.lime });
+    const prompt = typed("Why is the sky blue?", t, q("prompt") + .3, 14);
+    txt(c, prompt + ((t * 2 | 0) % 2 ? "▍" : ""), 440, 510, { font: MF(400).replace("24px", "34px"), color: PAL.fg }); c.restore();
+    // output stream, one token at a time
+    const toks = ["The", " sky", " looks", " blue", " because", " air", " scatters", " short", " blue", " light", " more", "…"];
+    let x = 360; const t0 = q("stream") + .4;
+    toks.forEach((s, i) => {
+      const ti = t0 + (i === 0 ? 0 : 1.1 + i * .38), a = P(t, ti, .3); if (a <= 0) return;
+      const hot = i === 0 && t > q("first") ? 1 : 0;
+      const w = pill(c, x, 650 + 14 * (1 - a), s.trim(), { alpha: a, color: hot ? PAL.lime : (i % 2 ? PAL.mint : PAL.lime), glow: i === 0 || a < 1, h: 58 });
+      if (i === 0) {
+        const f = P(t, q("first"), .6);
+        if (f > 0) { c.save(); c.globalAlpha = f; c.strokeStyle = PAL.lime; c.lineWidth = 3; c.shadowColor = PAL.lime; c.shadowBlur = 20;
+          c.beginPath(); c.arc(x + w / 2, 650, 62 + 6 * Math.sin(t * 5), 0, 7); c.stroke(); c.restore();
+          label(c, "the first one takes longer", x + w / 2, 760, f, { align: "center", color: PAL.lime, font: MF(400) }); }
+      }
+      x += w + 12;
+    });
+    const lp = P(t, q("limit"), .6);
+    if (lp > 0) {
+      label(c, "what limits the speed?", W / 2, 870, lp, { align: "center", font: HF(500).replace("30px", "36px"), color: PAL.fg });
+      pill(c, W / 2 - 250, 940, "compute ?", { alpha: P(t, q("limit") + .5, .5), color: PAL.mint });
+      pill(c, W / 2 + 40, 940, "memory ?", { alpha: P(t, q("limit") + .8, .5), color: PAL.lime });
+    }
+  },
+
+  s02(c, t, S) {
+    const q = id => cue("s02", id); kicker(c, S, t);
+    const words = ["The", " sky", " is"], ids = [791, 13050, 374];
+    // 1) tokens + ids
+    let x = 120; const y0 = 300;
+    label(c, "TEXT → TOKENS", 120, 220, P(t, q("split"), .5), { font: MF(400), color: PAL.sub });
+    words.forEach((s, i) => {
+      const a = P(t, q("split") + i * .25, .4);
+      const w = pill(c, x, y0, s.trim(), { alpha: a, color: PAL.mint, h: 60 });
+      label(c, String(ids[i]), x + w / 2, y0 + 70, P(t, q("ids") + i * .2, .4), { align: "center", font: MF(600), color: PAL.lime });
+      x += w + 14;
+    });
+    // 2) layer stack with a forward-pass pulse
+    const sx = 620, sy = 200, sw = 560, sh = 230, n = 8;
+    const fp = P(t, q("forward"), .8);
+    const pulseAt = tt => { const r = []; const starts = [q("forward") + .4, q("again") + .2, q("loop") + .4, q("loop") + 2.4, q("loop") + 4.4];
+      starts.forEach(s0 => { const f = (tt - s0) / 1.6; if (f > -.1 && f < 1.2) r.push(f); }); return r; };
+    const pul = pulseAt(t);
+    stack(c, sx, sy, sw, sh, n, k => pul.reduce((m, f) => Math.max(m, clamp(1 - Math.abs(f * n - k - .5) / 1.2)), 0), fp);
+    label(c, "forward pass", sx, sy - 22, fp, { font: MF(400) });
+    label(c, "× dozens of transformer layers", sx + sw / 2, sy + sh + 46, P(t, q("layers"), .6), { align: "center", color: PAL.fg });
+    label(c, "mostly matrix multiplication", sx + sw / 2, sy + sh + 84, P(t, q("layers") + 1, .6), { align: "center", font: MF(400) });
+    glowLine(c, [[x + 6, y0], [sx - 20, y0]], P(t, q("forward"), .6), PAL.mint, 3, 14);
+    // 3) scores -> probabilities
+    const vocab = ["blue", "clear", "grey", "dark", "red"], logit = [7.1, 5.9, 5.2, 4.8, 3.1];
+    const z = logit.map(v => Math.exp(v)), Z = z.reduce((a, b) => a + b), prob = z.map(v => v / Z);
+    const bx = 1320, by = 430, bw = 70, gap = 26, sp = P(t, q("scores"), .9), pr = P(t, q("probs"), 1.1, Ez.inOut);
+    glowLine(c, [[sx + sw + 20, 315], [bx - 30, 315]], P(t, q("scores") - .3, .5), PAL.mint, 3, 14);
+    label(c, pr > .5 ? "PROBABILITIES" : "A SCORE FOR EVERY TOKEN", bx, 200, sp, { font: MF(400) });
+    vocab.forEach((v, i) => {
+      const hgt = lerp(logit[i] / 7.1 * 190, prob[i] / prob[0] * 190, pr) * Ez.out(clamp(sp * 1.4 - i * .1));
+      const X = bx + i * (bw + gap), hot = i === 0 && t > q("pick");
+      c.save(); rr(c, X, by - hgt, bw, hgt, 8); c.fillStyle = hot ? PAL.lime : hexA(PAL.mint, .75); if (hot) { c.shadowColor = PAL.lime; c.shadowBlur = 26; } c.fill(); c.restore();
+      label(c, v, X + bw / 2, by + 36, sp, { align: "center", font: MF(400), color: hot ? PAL.lime : PAL.sub });
+      const val = pr > .5 ? fmt(prob[i] * 100) + "%" : fmt(logit[i], 1);
+      label(c, val, X + bw / 2, by - hgt - 14, sp, { align: "center", font: MF(600), color: PAL.fg });
+    });
+    // 4) sequence row + appended token + loop arrow
+    const seqY = 760; label(c, "SEQUENCE", 120, seqY - 64, P(t, q("pick") - .5, .5), { font: MF(400) });
+    const gen = [" blue", " because", " sunlight", " scatters", " off", " air", " molecules"];
+    const nGen = t < q("append") ? 0 : 1 + Math.max(0, Math.floor((t - q("loop") - .4) / 2));
+    let sxq = 120;
+    const seq = words.concat(gen.slice(0, Math.min(gen.length, nGen)));
+    const flyP = P(t, q("append") - .2, .9, Ez.inOut);
+    seq.forEach((s, i) => {
+      const isNew = i >= 3, a = isNew ? P(t, i === 3 ? q("append") + .5 : q("loop") + .4 + (i - 4) * 2 + 1.6, .4) : P(t, q("pick") - .4, .5);
+      const w = measure(c, s.trim(), MF(600)) + 36;
+      if (i === 3 && flyP < 1 && flyP > 0) {
+        const fx = lerp(bx, sxq, flyP), fy = lerp(by + 36, seqY, flyP) - 160 * Math.sin(Math.PI * flyP);
+        pill(c, fx, fy, "blue", { color: PAL.lime });
+      } else pill(c, sxq, seqY, s.trim(), { alpha: a, color: isNew ? PAL.lime : PAL.mint });
+      sxq += w + 12;
+    });
+    const ap = P(t, q("again"), 1.2, Ez.inOut);
+    glowLine(c, [[sxq + 10, seqY], [sxq + 50, seqY], [sxq + 50, 640], [sx - 60, 640], [sx - 60, sy + sh - 40], [sx - 12, sy + sh - 40]], ap * .999, PAL.lime, 3, 16);
+    const lp = P(t, q("loop"), .7);
+    if (lp > 0) { pill(c, 1320, 600, "one forward pass per token", { alpha: lp, color: PAL.lime, font: MF(400) });
+      stamp(c, "AUTOREGRESSIVE", 1580, 940, P(t, q("loop") + .6, .7)); }
+  },
+
+  s03(c, t, S) {
+    const q = id => cue("s03", id); kicker(c, S, t);
+    phaseTabs(c, t, q("two"), q("prefill"), 0);
+    const toks = ["What", "is", "the", "capital", "of", "France", "?", "Answer:"];
+    const rowY = k => 290 + k * 58, tx = 120;
+    toks.forEach((s, k) => pill(c, tx, rowY(k), s, { alpha: P(t, q("whole") + k * .08, .4), color: PAL.mint, h: 46, font: MF(400), glow: false }));
+    label(c, "the whole prompt, at once", tx, 230, P(t, q("whole"), .5), { font: MF(400), color: PAL.lime });
+    // stack as columns = layers, rows = tokens; a wavefront sweeps every row together
+    const sx = 520, sw = 760, n = 6, sy = 260, sh = 470;
+    const wf = (t - q("parallel")) / 3.2;       // 0..1 across the layers
+    stack(c, sx, sy, sw, sh, n, k => clamp(1 - Math.abs(wf * n - k - .5) / 1.1), P(t, q("whole"), .8));
+    if (wf > 0 && wf < 1.05) {
+      const X = sx + clamp(wf) * sw;
+      c.save(); const g = c.createLinearGradient(X - 160, 0, X + 10, 0); g.addColorStop(0, hexA(PAL.lime, 0)); g.addColorStop(1, hexA(PAL.lime, .5));
+      c.fillStyle = g; c.fillRect(X - 160, sy - 10, 170, sh + 20); c.restore();
+      toks.forEach((_, k) => { c.save(); c.fillStyle = PAL.lime; c.shadowColor = PAL.lime; c.shadowBlur = 18; c.beginPath(); c.arc(X, rowY(k), 7, 0, 7); c.fill(); c.restore(); });
+    }
+    label(c, "every token, every layer, in parallel", sx + sw / 2, sy - 24, P(t, q("parallel"), .5), { align: "center", color: PAL.fg });
+    label(c, "[8 × d] · [d × d]  — one big matmul", sx + sw / 2, sy + sh + 50, P(t, q("parallel") + 1.2, .5), { align: "center", font: MF(400), color: PAL.lime });
+    // KV cache fills as the wavefront passes each layer
+    const kx = 1400, ky = 300, cw = 40, ch = 28;
+    label(c, "KEYS + VALUES", kx, ky - 40, P(t, q("saves"), .5), { font: MF(400) });
+    kvGrid(c, kx, ky, 8, n, cw, ch, (k, r) => t < q("saves") ? 0 : clamp((wf * n - r) * 2) * P(t, q("saves") + k * .05, .3), { ghost: t > q("saves") - .5 });
+    const kp = P(t, q("kv"), .6);
+    if (kp > 0) { c.save(); c.globalAlpha = kp; rr(c, kx - 18, ky - 18, 8 * (cw + 6) + 30, n * (ch + 6) + 30, 14); c.strokeStyle = PAL.mint; c.lineWidth = 3; c.shadowColor = PAL.mint; c.shadowBlur = 20; c.stroke(); c.restore();
+      txt(c, "KV CACHE", kx, ky + n * (ch + 6) + 62, { font: MF(800), color: PAL.mint, alpha: kp, glow: PAL.mint }); }
+    const fp = P(t, q("first"), .7, Ez.back);
+    if (fp > 0) { glowLine(c, [[sx + sw + 10, 760], [1420, 840]], P(t, q("first"), .5), PAL.lime, 3, 14);
+      pill(c, 1440, 860, "Paris", { alpha: clamp(fp), color: PAL.lime, h: 70 });
+      label(c, "output token #1", 1440, 935, clamp(fp), { font: MF(400), color: PAL.lime }); }
+  },
+
+  s04(c, t, S) {
+    const q = id => cue("s04", id); kicker(c, S, t);
+    phaseTabs(c, t, S.start - 1, q("decode"), 1);
+    const sx = 520, sw = 760, n = 6, sy = 260, sh = 470;
+    const out = ["Paris", ".", " It", " is", " also", " the", " largest", " city", " in", " France", ".", "<eos>"];
+    // step k runs from st(k); before `repeat` the steps are slow and narrated, then they speed up
+    const st = k => k === 0 ? q("step") : k === 1 ? q("grow") + .8 : q("repeat") + (k - 2) * .62;
+    const kStep = out.findIndex((_, k) => t < st(k + 1)); const cur = kStep < 0 ? out.length - 1 : kStep;
+    const nowSteps = out.map((_, k) => (t - st(k)) / .55);
+    stack(c, sx, sy, sw, sh, n, k => nowSteps.reduce((m, f) => (f > 0 && f < 1.2) ? Math.max(m, clamp(1 - Math.abs(f * n - k - .5) / 1.1)) : m, 0), 1);
+    const rowYc = 495;
+    // the single new token travelling through
+    const f = nowSteps[cur];
+    if (t >= q("step") && f < 1.15) { const X = sx + clamp(f) * sw;
+      c.save(); c.fillStyle = PAL.lime; c.shadowColor = PAL.lime; c.shadowBlur = 24; c.beginPath(); c.arc(X, rowYc, 10, 0, 7); c.fill(); c.restore(); }
+    label(c, "only the newest token", sx + sw / 2, sy - 24, P(t, q("newest"), .5), { align: "center", color: PAL.fg });
+    // input token pill on the left
+    if (t >= q("step")) pill(c, 150, rowYc, (cur === 0 ? "Paris" : out[cur - 1]).trim() || "·", { color: PAL.lime, h: 56 });
+    label(c, "step " + (t >= q("step") ? cur + 1 : 0), 150, rowYc - 60, P(t, q("step"), .4), { font: MF(600), color: PAL.lime });
+    // KV cache: 8 prompt columns already there, one column added per finished step
+    const kx = 1360, ky = 300, cw = 17, ch = 28;
+    const doneCols = out.filter((_, k) => t > st(k) + .55).length;
+    label(c, "KV CACHE  (reused, grows by one)", kx, ky - 40, P(t, q("reuse") - .2, .5), { font: MF(400), color: PAL.mint });
+    kvGrid(c, kx, ky, 8 + doneCols, n, cw, ch, (k, r) => k < 8 ? .55 : P(t, st(k - 8) + .55 - .1, .3),
+      { col: (k) => k < 8 ? PAL.mint : PAL.lime });
+    const rp = P(t, q("reuse"), .5);
+    if (rp > 0 && f < 1.15 && t > q("reuse")) { // reads from the cache while the token passes each layer
+      for (let r = 0; r < n; r++) { const a = clamp(1 - Math.abs(f * n - r - .5)); if (a <= 0) continue;
+        glowLine(c, [[kx - 10, ky + r * 34 + 14], [sx + (r + .5) * (sw / n), rowYc]], 1, hexA(PAL.mint, .5 * a), 2); } }
+    // output sequence
+    let ox = 120; const oy = 860; label(c, "OUTPUT", 120, oy - 60, P(t, q("step"), .5), { font: MF(400) });
+    out.forEach((s, k) => { const a = P(t, st(k) + .55, .3); if (a <= 0) return; const eos = s === "<eos>";
+      ox += pill(c, ox, oy, s.trim() || s, { alpha: a, color: eos ? PAL.red : PAL.lime, h: 54, font: MF(400), glow: false }) + 10; });
+    const eosT = Math.max(q("stop"), st(out.length - 1) + .55); label(c, "stop token → done", Math.min(ox + 20, 1500), oy + 10, P(t, eosT, .5), { color: PAL.red, font: MF(400) });
+    const o1 = P(t, q("once"), .5), o2 = P(t, q("hundreds"), .5);
+    if (o1 > 0) { pill(c, 1400, 600, "prefill × 1", { alpha: o1, color: PAL.mint, font: MF(800) }); }
+    if (o2 > 0) { const nn = Math.floor(lerp(12, 412, P(t, q("hundreds"), 2.2, Ez.inOut)));
+      pill(c, 1400, 690, "decode × " + nn, { alpha: o2, color: PAL.lime, font: MF(800) }); }
+  },
+
+  s05(c, t, S) {
+    const q = id => cue("s05", id); kicker(c, S, t);
+    const x0 = 160, x1 = 1760, y = 470;
+    const ax = P(t, q("numbers"), 1, Ez.inOut);
+    glowLine(c, [[x0, y], [x1, y]], ax, PAL.border, 3);
+    label(c, "time →", x1 - 70, y + 50, ax, { font: MF(400) });
+    // prompt length factor: grows, then settles back
+    const g = 1 + .7 * Math.sin(Math.PI * clamp((t - q("grows")) / 2.4));
+    const pw = 330 * g, tokGap = 64, firstX = x0 + 40 + pw;
+    c.save(); c.globalAlpha = P(t, q("numbers") + .4, .6);
+    // request marker
+    c.fillStyle = PAL.fg; c.beginPath(); c.arc(x0 + 40, y, 9, 0, 7); c.fill();
+    txt(c, "request", x0 + 40, y + 52, { font: MF(400), color: PAL.sub, align: "center" });
+    rr(c, x0 + 40, y - 34, pw * P(t, q("numbers") + .6, .8), 68, 10); c.fillStyle = hexA(PAL.mint, .25); c.fill(); c.strokeStyle = PAL.mint; c.lineWidth = 2; c.stroke();
+    txt(c, "prefill", x0 + 40 + pw / 2, y + 9, { font: MF(600), color: PAL.mint, align: "center" });
+    c.restore();
+    for (let k = 0; k < 20; k++) { const X = firstX + k * tokGap; if (X > x1 - 20) break;
+      const a = P(t, q("numbers") + 1.2 + k * .08, .3); if (a <= 0) continue;
+      c.save(); c.globalAlpha = a; rr(c, X - 18, y - 26, 36, 52, 8); c.fillStyle = k === 0 ? PAL.lime : hexA(PAL.lime, .3); c.shadowColor = PAL.lime; c.shadowBlur = k === 0 ? 20 : 0; c.fill(); c.restore(); }
+    // TTFT bracket above
+    const bp = P(t, q("ttft"), .8, Ez.inOut);
+    if (bp > 0) { const yb = y - 90; glowLine(c, [[x0 + 40, yb + 20], [x0 + 40, yb], [lerp(x0 + 40, firstX, bp), yb]], 1, PAL.mint, 3);
+      if (bp > .98) glowLine(c, [[firstX, yb], [firstX, yb + 20]], 1, PAL.mint, 3);
+      txt(c, "TTFT", (x0 + 40 + firstX) / 2, yb - 24, { font: MF(800), color: PAL.mint, align: "center", alpha: bp, glow: PAL.mint });
+      label(c, "time to first token", (x0 + 40 + firstX) / 2, yb - 76, P(t, q("ttft") + .4, .5), { align: "center", color: PAL.fg }); }
+    const tp = P(t, q("tpot"), .8, Ez.inOut);
+    if (tp > 0) { const a = firstX + 3 * tokGap, b = firstX + 4 * tokGap, yb = y + 90;
+      glowLine(c, [[a, yb - 20], [a, yb], [lerp(a, b, tp), yb], [lerp(a, b, tp), yb - 20 * (tp > .98)]], 1, PAL.lime, 3);
+      txt(c, "TPOT", (a + b) / 2, yb + 48, { font: MF(800), color: PAL.lime, align: "center", alpha: tp, glow: PAL.lime });
+      label(c, "time per output token", (a + b) / 2, yb + 92, P(t, q("tpot") + .4, .5), { align: "center", color: PAL.fg });
+      label(c, "set by decode", (a + b) / 2, yb + 132, P(t, q("decode"), .5), { align: "center", font: MF(400), color: PAL.lime }); }
+    label(c, "grows with prompt length", x0 + 40, y - 190, P(t, q("grows"), .5) * (1 - P(t, q("tpot"), .5)), { color: PAL.mint, font: MF(400) });
+    // formula card
+    const fp = P(t, q("total"), .7);
+    if (fp > 0) { c.save(); c.globalAlpha = fp; rr(c, 360, 760, 1200, 120, 20); c.fillStyle = PAL.card; c.fill(); c.strokeStyle = PAL.border; c.lineWidth = 2; c.stroke(); c.restore();
+      const ex = P(t, q("example"), .6);
+      const s1 = "latency ≈ TTFT + TPOT × (N − 1)", s2 = "200 ms + 20 ms × 499";
+      txt(c, ex > .5 ? s2 : s1, W / 2 - (t > q("ten") ? 140 : 0), 836, { font: MF(800).replace("40px", "44px"), color: PAL.fg, align: "center", alpha: fp * (ex > .5 ? (ex - .5) * 2 : 1 - ex * 2) });
+      const tn = P(t, q("ten"), 1.2, Ez.out);
+      if (tn > 0) txt(c, "≈ " + fmt(lerp(0, 10.18, tn), 1) + " s", 1330, 836, { font: MF(800).replace("40px", "52px"), color: PAL.lime, glow: PAL.lime, alpha: clamp(tn * 3) }); }
+  },
+
+  s06(c, t, S) {
+    const q = id => cue("s06", id); kicker(c, S, t);
+    const cx0 = 760, cy0 = 260, dw = 400, dh = 440;            // compute die
+    const ap = P(t, q("gpu"), .9);
+    c.save(); c.globalAlpha = ap;
+    rr(c, 440, 210, 1040, 540, 26); c.strokeStyle = PAL.border; c.lineWidth = 2; c.stroke();
+    txt(c, "GPU", 470, 730, { font: MF(600), color: PAL.sub });
+    c.restore();
+    // SM grid
+    const cols = 8, rows = 9, cw = (dw - 7 * 8) / cols, chh = (dh - 8 * 8) / rows;
+    const busyWave = (k, r) => {
+      const c1 = P(t, q("compute") + (k + r) * .04, .3);
+      const waiting = t > q("wait") ? .25 + .75 * clamp(Math.sin(t * 6 - (k + r) * .6) * .5 + .5) : 1;
+      return c1 * waiting;
+    };
+    for (let r = 0; r < rows; r++) for (let k = 0; k < cols; k++) {
+      const L = busyWave(k, r), x = cx0 + k * (cw + 8), y = cy0 + r * (chh + 8);
+      c.save(); c.globalAlpha = ap; rr(c, x, y, cw, chh, 5); c.fillStyle = mix("#1a231c", PAL.lime, L * .85); if (L > .6) { c.shadowColor = PAL.lime; c.shadowBlur = 10; } c.fill(); c.restore();
+    }
+    label(c, "COMPUTE", cx0 + dw / 2, cy0 - 18, P(t, q("compute"), .5), { align: "center", font: MF(600), color: PAL.lime });
+    label(c, "≈ 1,000 trillion math ops / s", cx0 + dw / 2, 812, P(t, q("compute") + .5, .5), { align: "center", color: PAL.fg });
+    // HBM stacks + flowing bytes
+    const stacks = [[490, 290], [490, 520], [1250, 290], [1250, 520]];
+    stacks.forEach(([x, y], i) => { for (let l = 0; l < 5; l++) { c.save(); c.globalAlpha = ap; rr(c, x, y + l * 30, 180, 24, 5); c.fillStyle = mix("#1a231c", PAL.mint, .35 + .1 * l); c.fill(); c.restore(); } });
+    label(c, "HBM MEMORY", 580, 275, P(t, q("bandwidth"), .5), { align: "center", font: MF(600), color: PAL.mint });
+    const bp = P(t, q("bandwidth"), .6);
+    if (bp > 0) stacks.forEach(([x, y], i) => {
+      const left = x < 800, ya = y + 70, a = left ? [x + 180, ya] : [x, ya], b = left ? [cx0 - 6, ya] : [cx0 + dw + 6, ya];
+      glowLine(c, [a, b], bp, hexA(PAL.mint, .6), 6);
+      if (t > q("move")) for (let j = 0; j < 6; j++) { const f = ((t - q("move")) * .9 + j / 6 + i * .13) % 1; const p = [lerp(a[0], b[0], f), lerp(a[1], b[1], f)];
+        c.save(); c.fillStyle = PAL.mint; c.shadowColor = PAL.mint; c.shadowBlur = 12; c.fillRect(p[0] - 6, p[1] - 6, 12, 12); c.restore(); }
+    });
+    label(c, "MEMORY BANDWIDTH  ≈ 3 TB / s", 960, 870, P(t, q("bandwidth") + .6, .5), { align: "center", color: PAL.fg });
+    label(c, "every op waits for its data", 960, 920, P(t, q("wait"), .5) * (1 - P(t, q("ratio"), .4)), { align: "center", font: MF(400), color: PAL.mint });
+    const rp = P(t, q("ratio"), .7);
+    if (rp > 0) { c.save(); c.globalAlpha = rp; rr(c, 1520, 330, 330, 300, 20); c.fillStyle = PAL.card; c.fill(); c.strokeStyle = PAL.lime; c.lineWidth = 2; c.stroke(); c.restore();
+      txt(c, "arithmetic", 1685, 390, { font: HF(500), color: PAL.fg, align: "center", alpha: rp });
+      txt(c, "intensity", 1685, 428, { font: HF(500), color: PAL.fg, align: "center", alpha: rp });
+      txt(c, "ops", 1685, 500, { font: MF(800), color: PAL.lime, align: "center", alpha: rp });
+      c.save(); c.globalAlpha = rp; c.fillStyle = PAL.fg; c.fillRect(1605, 520, 160, 3); c.restore();
+      txt(c, "bytes", 1685, 572, { font: MF(800), color: PAL.mint, align: "center", alpha: rp }); }
+    label(c, "which runs out first?", 960, 975, P(t, q("decides"), .5), { align: "center", color: PAL.lime, font: HF(500) });
+  },
+
+  s07(c, t, S) {
+    const q = id => cue("s07", id); kicker(c, S, t);
+    gpuSide(c, t, P(t, S.start, .6));
+    // one weight loaded once
+    const wp = P(t, q("once"), 1.0, Ez.inOut);
+    const a = [330, 540], b = [720, 540], p = [lerp(a[0], b[0], wp), a[1]];
+    label(c, "one weight", 270, 470, P(t, q("weight"), .5), { font: MF(400), color: PAL.mint });
+    c.save(); c.fillStyle = PAL.mint; c.shadowColor = PAL.mint; c.shadowBlur = 20; c.globalAlpha = P(t, q("weight"), .4) * (1 - P(t, q("once") + 1, .4)); c.fillRect(p[0] - 14, p[1] - 14, 28, 28); c.restore();
+    label(c, "load it once", 525, 610, P(t, q("once"), .5), { align: "center", font: MF(400) });
+    // fans out to 1000 tokens (a 25 x 40 dot field)
+    const fp = P(t, q("thousand"), 1.6, Ez.inOut);
+    const gx = 1180, gy = 260, cols = 40, rows = 25, sp = 15;
+    for (let r = 0; r < rows; r++) for (let k = 0; k < cols; k++) {
+      const i = r * cols + k, f = clamp(fp * 1.3 - rnd(i) * .3);
+      if (f <= 0) continue;
+      c.save(); c.fillStyle = PAL.lime; c.globalAlpha = .35 + .65 * f; c.fillRect(gx + k * sp, gy + r * sp, 8, 8); c.restore();
+    }
+    if (fp > 0) for (let j = 0; j < 40; j++) { const tx = gx + (rnd(j) * cols | 0) * sp + 4, ty = gy + (rnd(j + 99) * rows | 0) * sp + 4;
+      glowLine(c, [[920, 540], [tx, ty]], clamp(fp * 1.5 - j / 60), hexA(PAL.lime, .25), 1.2); }
+    label(c, "× 1,000 prompt tokens", gx + cols * sp / 2, gy + rows * sp + 50, P(t, q("thousand"), .5), { align: "center", color: PAL.fg, font: HF(500) });
+    meters(c, t, P(t, q("lot"), 1.2, Ez.inOut) * .98, P(t, q("lot"), 1.2) * .22, P(t, q("lot") - .3, .5));
+    stamp(c, "COMPUTE-BOUND", 960, 960, P(t, q("bound"), .7));
+  },
+
+  s08(c, t, S) {
+    const q = id => cue("s08", id); kicker(c, S, t);
+    gpuSide(c, t, P(t, S.start, .6));
+    // the whole model streams in, for one token
+    const flow = P(t, q("read"), 2.6, Ez.lin);
+    const drained = clamp((t - q("read")) / 9);
+    c.save(); rr(c, 160, 250, 170, 560, 16); c.strokeStyle = PAL.border; c.lineWidth = 2; c.stroke();
+    const lvl = t < q("read") ? 1 : 1 - ((t - q("read")) / 3) % 1;   // drains once per token, every token rr(c, 166, 256 + 548 * (1 - lvl), 158, 548 * lvl, 12); c.fillStyle = hexA(PAL.mint, .55); c.fill(); c.restore();
+    label(c, "ALL WEIGHTS", 245, 230, P(t, q("read"), .5), { align: "center", font: MF(600), color: PAL.mint });
+    const cp = P(t, q("cache"), .6);
+    if (cp > 0) { c.save(); c.globalAlpha = cp; rr(c, 166, 830, 158, 60, 10); c.fillStyle = hexA(PAL.lime, .5); c.fill(); c.restore();
+      label(c, "+ KV cache", 245, 925, cp, { align: "center", font: MF(400), color: PAL.lime }); }
+    if (flow > 0) for (let j = 0; j < 22; j++) { const f = ((t - q("read")) * 1.1 + j / 22) % 1; const x = lerp(340, 720, f), y = 540 + 120 * Math.sin(j * 2.1);
+      c.save(); c.globalAlpha = flow; c.fillStyle = PAL.mint; c.shadowColor = PAL.mint; c.shadowBlur = 10; c.fillRect(x - 5, y - 5, 10, 10); c.restore(); }
+    // one token
+    const jp = P(t, q("just"), .5);
+    if (jp > 0) { c.save(); c.fillStyle = PAL.lime; c.shadowColor = PAL.lime; c.shadowBlur = 26; c.globalAlpha = jp; c.beginPath(); c.arc(1300, 540, 18, 0, 7); c.fill(); c.restore();
+      label(c, "1 token", 1300, 610, jp, { align: "center", font: MF(600), color: PAL.lime }); glowLine(c, [[920, 540], [1270, 540]], jp, hexA(PAL.lime, .6), 2, 12); }
+    // the arithmetic
+    const lines = [["8 B params × 2 bytes", q("model")], ["= 16 GB per token", q("gb")], ["÷ 3 TB/s", q("bw")]];
+    const bx = 1440, by = 330;
+    const cardA = P(t, q("model"), .5);
+    if (cardA > 0) { c.save(); c.globalAlpha = cardA; rr(c, bx - 30, by - 70, 450, 380, 20); c.fillStyle = PAL.card; c.fill(); c.strokeStyle = PAL.border; c.lineWidth = 2; c.stroke(); c.restore(); }
+    lines.forEach(([s, t0], i) => txt(c, s, bx, by + i * 70, { font: MF(600), color: i === 1 ? PAL.mint : PAL.fg, alpha: P(t, t0, .5) }));
+    const mp = P(t, q("ms"), 1.4);
+    if (mp > 0) txt(c, "≈ " + fmt(lerp(0, 5.3, mp), 1) + " ms", bx, by + 240, { font: MF(800).replace("40px", "56px"), color: PAL.lime, glow: PAL.lime, alpha: clamp(mp * 3) });
+    meters(c, t, lerp(.9, .03, P(t, q("idle"), 1)) * P(t, q("opposite"), .6), .97 * P(t, q("read"), 1.4, Ez.inOut), P(t, q("opposite"), .5), true);
+    stamp(c, "MEMORY-BOUND", 960, 960, P(t, q("bound"), .7));
+  },
+
+  s09(c, t, S) {
+    const q = id => cue("s09", id); kicker(c, S, t);
+    const X0 = 300, X1 = 1500, Y0 = 860, Y1 = 220;
+    const ax = P(t, q("x"), 1, Ez.inOut), ay = P(t, q("y"), 1, Ez.inOut);
+    glowLine(c, [[X0, Y0], [X1 + 60, Y0]], ax, PAL.fg, 3, 14); glowLine(c, [[X0, Y0], [X0, Y1 - 40]], ay, PAL.fg, 3, 14);
+    label(c, "arithmetic intensity (ops / byte) →", (X0 + X1) / 2, Y0 + 70, ax, { align: "center", color: PAL.fg });
+    c.save(); c.translate(X0 - 50, (Y0 + Y1) / 2); c.rotate(-Math.PI / 2); label(c, "performance (ops / s) →", 0, 0, ay, { align: "center", color: PAL.fg }); c.restore();
+    
+    const rx = 920, ry = 330;
+    glowLine(c, [[X0, Y0 - 10], [rx, ry]], P(t, q("slope"), 1.6, Ez.inOut), PAL.mint, 5);
+    glowLine(c, [[rx, ry], [X1, ry]], P(t, q("roof"), 1.4, Ez.inOut), PAL.lime, 5);
+    const mm = P(t, q("memory"), .5);
+    if (mm > 0) { c.save(); c.globalAlpha = mm * .14; c.fillStyle = PAL.mint; c.beginPath(); c.moveTo(X0, Y0); c.lineTo(rx, ry); c.lineTo(rx, Y0); c.closePath(); c.fill(); c.restore();
+      label(c, "memory-bound", 560, 760, mm, { color: PAL.mint, font: MF(600) }); }
+    const cm = P(t, q("compute"), .5);
+    if (cm > 0) { c.save(); c.globalAlpha = cm * .12; c.fillStyle = PAL.lime; c.fillRect(rx, ry, X1 - rx, Y0 - ry); c.restore(); label(c, "compute-bound", 1100, 760, cm, { color: PAL.lime, font: MF(600) }); }
+    const dp = P(t, q("decode"), .7, Ez.back);
+    if (dp > 0) { const x = 420, y = Y0 - 10 - (Y0 - 10 - ry) * ((x - X0) / (rx - X0)); dot(c, x, y, dp, PAL.mint); pill(c, x + 30, y - 60, "decode", { alpha: clamp(dp), color: PAL.mint, font: MF(600) }); }
+    const pp = P(t, q("prefill"), .7, Ez.back);
+    if (pp > 0) { dot(c, 1300, ry, pp, PAL.lime); pill(c, 1240, ry - 70, "prefill", { alpha: clamp(pp), color: PAL.lime, font: MF(600) }); }
+    const rp = P(t, q("ridge"), .7);
+    if (rp > 0) { c.save(); c.globalAlpha = rp; c.strokeStyle = PAL.fg; c.lineWidth = 3; c.beginPath(); c.arc(rx, ry, 22 + 4 * Math.sin(t * 4), 0, 7); c.stroke();
+      c.setLineDash([10, 10]); c.beginPath(); c.moveTo(rx, ry + 26); c.lineTo(rx, Y0); c.stroke(); c.restore();
+      label(c, "ridge point", rx, ry - 50, rp, { align: "center", color: PAL.fg, font: HF(700) }); }
+  },
+
+  s10(c, t, S) {
+    const q = id => cue("s10", id); kicker(c, S, t);
+    const fade = 1 - P(t, q("remember"), .6);
+    if (fade > 0) {
+      c.save(); c.globalAlpha = fade;
+      label(c, "one picture → the whole toolkit", W / 2, 230, P(t, q("picture"), .6), { align: "center", color: PAL.fg, font: HF(500) });
+      col(c, 200, "↓ TTFT", "make prefill cheaper", PAL.mint, t, q("ttft"), [["prefix caching", q("prefix")]]);
+      col(c, 1000, "↓ TPOT", "move fewer bytes, or do more per byte", PAL.lime, t, q("tpot"), [["quantization", q("quant")], ["batching", q("batch")], ["speculative decoding", q("spec")]]);
+      label(c, "next: Chapter 5 · Making it fast", W / 2, 960, P(t, q("next"), .6), { align: "center", font: MF(400), color: PAL.sub });
+      c.restore();
+    }
+    const r1 = P(t, q("r1"), .7, Ez.back), r2 = P(t, q("r2"), .7, Ez.back);
+    recap(c, 300, "PREFILL", "compute-bound", "sets TTFT", PAL.mint, r1);
+    recap(c, 1000, "DECODE", "memory-bound", "sets TPOT", PAL.lime, r2);
+  },
+};
+function col(c, x, head, sub, colr, t, t0, items) {
+  const a = P(t, t0, .6);
+  txt(c, head, x, 360, { font: MF(800).replace("40px", "64px"), color: colr, glow: colr, alpha: a });
+  label(c, sub, x, 420, a, { font: HF(400), color: PAL.fg });
+  items.forEach(([s, ti], i) => pill(c, x, 520 + i * 100, s, { alpha: P(t, ti, .5, Ez.back), color: colr, h: 70, font: MF(600) }));
+}
+function recap(c, x, a, b, d, colr, p) {
+  if (p <= 0) return; c.save(); c.globalAlpha = clamp(p); c.translate(0, 30 * (1 - p));
+  rr(c, x, 330, 620, 420, 26); c.fillStyle = PAL.card; c.fill(); c.lineWidth = 3; c.strokeStyle = colr; c.shadowColor = colr; c.shadowBlur = 30; c.stroke(); c.shadowBlur = 0;
+  txt(c, a, x + 310, 440, { font: MF(800).replace("40px", "60px"), color: colr, align: "center", glow: colr });
+  txt(c, b, x + 310, 560, { font: HF(700).replace("80px", "52px"), color: PAL.fg, align: "center" });
+  txt(c, d, x + 310, 660, { font: MF(600).replace("28px", "40px"), color: PAL.sub, align: "center" });
+  c.restore();
+}
+function dot(c, x, y, p, colr) { c.save(); c.fillStyle = colr; c.shadowColor = colr; c.shadowBlur = 30; c.globalAlpha = clamp(p); c.beginPath(); c.arc(x, y, 16 * clamp(p * 1.2), 0, 7); c.fill(); c.restore(); }
+function phaseTabs(c, t, tIn, tHot, which) {
+  const a = P(t, tIn, .5), hot = P(t, tHot, .5);
+  [["PREFILL", 1420], ["DECODE", 1640]].forEach(([s, x], i) => {
+    const on = i === which ? hot : 0;
+    pill(c, x, 112, s, { alpha: a, color: on > .5 ? PAL.lime : PAL.border, fill: on > .5 ? "#24300f" : PAL.card, glow: on > .5, h: 52 });
+  });
+}
+function gpuSide(c, t, a) {
+  c.save(); c.globalAlpha = a; rr(c, 700, 360, 240, 360, 22); c.fillStyle = PAL.card; c.fill(); c.strokeStyle = PAL.border; c.lineWidth = 2; c.stroke(); c.restore();
+  txt(c, "GPU", 820, 345, { font: MF(600), color: PAL.sub, align: "center", alpha: a });
+}
+// compute vs memory utilisation meters under the GPU
+function meters(c, t, comp, mem, a, memFirst) {
+  if (a <= 0) return;
+  [["compute", comp, PAL.lime], ["memory bw", mem, PAL.mint]].forEach(([s, v, colr], i) => {
+    const x = 712, y = 420 + i * 150;
+    txt(c, s, x, y, { font: MF(400), color: PAL.sub, alpha: a });
+    c.save(); c.globalAlpha = a; rr(c, x, y + 20, 216, 34, 8); c.fillStyle = PAL.muted; c.fill();
+    if (v > 0) { rr(c, x, y + 20, 216 * v, 34, 8); c.fillStyle = colr; c.shadowColor = colr; c.shadowBlur = 16; c.fill(); } c.restore();
+    txt(c, fmt(v * 100) + "%", x + 216, y, { font: MF(600), color: colr, align: "right", alpha: a });
+  });
+}
+</script></body></html>

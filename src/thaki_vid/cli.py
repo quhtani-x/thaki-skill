@@ -1,0 +1,201 @@
+"""thaki-vid command line.
+
+  thaki-vid new <work> --style neon         start a project: script template + style template
+  thaki-vid narrate <work> [--dry-run]      voice script.py once -> narration.m4a + timeline.json
+  thaki-vid stills <work> --style neon --at 10,40
+  thaki-vid render <work> --style neon [--out x.mp4] [--end 5]
+  thaki-vid verify <file.mp4> <work>        frame count / size / duration against the timeline
+  thaki-vid doctor                          check ffmpeg, browser, LaTeX, ElevenLabs settings
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from . import STYLES, __version__
+
+PKG = Path(__file__).resolve().parent
+TEMPLATES = PKG / "templates"
+CANVAS = {"neon", "editorial", "console"}
+
+
+def _load_env(work: Path | None = None):
+    """Read KEY=VALUE lines from ./.env and <work>/.env without overriding the real environment."""
+    for f in [Path.cwd() / ".env"] + ([work / ".env"] if work else []):
+        if f.is_file():
+            for line in f.read_text().splitlines():
+                if "=" in line and not line.lstrip().startswith("#"):
+                    k, v = line.split("=", 1)
+                    os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+def cmd_new(a):
+    work = Path(a.work).resolve()
+    work.mkdir(parents=True, exist_ok=True)
+    if not (work / "script.py").exists():
+        shutil.copy(TEMPLATES / "script.py", work / "script.py")
+    made = []
+    for style in (STYLES if a.style == "all" else [a.style]):
+        if style in CANVAS:
+            shutil.copy(PKG / "styles" / "lib.js", work / "lib.js")
+            dst = work / f"{style}.html"
+            if not dst.exists():
+                shutil.copy(PKG / "styles" / f"{style}.html", dst)
+        elif style == "whiteboard":
+            dst = work / "build_board.py"
+            if not dst.exists():
+                shutil.copy(TEMPLATES / "whiteboard_build.py", dst)
+        else:
+            dst = work / "scenes_3b1b.py"
+            if not dst.exists():
+                shutil.copy(TEMPLATES / "scenes_3b1b.py", dst)
+        made.append(dst.name)
+    print(f"{work}\n  script.py      <- write your narration + cues here\n  " + "\n  ".join(f"{m:<14} <- this style's scenes" for m in made))
+    print("The templates hold a complete worked example (How a token is made); replace its content with yours.")
+
+
+def cmd_narrate(a):
+    from .narrate import run
+    work = Path(a.work).resolve()
+    _load_env(work)
+    run(work, Path(a.script).resolve() if a.script else work / "script.py", dry_run=a.dry_run)
+
+
+def _need_timeline(work: Path):
+    if not (work / "timeline.json").exists() or not (work / "narration.m4a").exists():
+        raise SystemExit(f"{work}: no timeline.json / narration.m4a yet. Run `thaki-vid narrate {work}` first.")
+
+
+def cmd_stills(a):
+    work = Path(a.work).resolve(); _need_timeline(work)
+    times = [float(x) for x in a.at.split(",")]
+    if a.style in CANVAS:
+        from .render_html import stills
+        print(stills(work / f"{a.style}.html", work, times))
+    elif a.style == "whiteboard":
+        _build_board(work)
+        _wb(["render", str(work / "wb_job"), str(work / "stills_whiteboard"), "--stills", a.at])
+        print(work / "stills_whiteboard")
+    else:
+        raise SystemExit("3b1b previews: `thaki-vid render <work> --style 3b1b --scene s03` renders one scene clip.")
+
+
+def _build_board(work: Path):
+    subprocess.run([sys.executable, str(work / "build_board.py"), str(work)], check=True)
+
+
+def _wb(argv):
+    from .whiteboard import render as wb
+    old = sys.argv
+    sys.argv = argv
+    try:
+        wb.main()
+    finally:
+        sys.argv = old
+
+
+def cmd_render(a):
+    work = Path(a.work).resolve(); _need_timeline(work)
+    out = Path(a.out).resolve() if a.out else work / f"{a.style}.mp4"
+    if a.style in CANVAS:
+        from .render_html import render
+        render(work / f"{a.style}.html", work, out, workers=a.workers, end=a.end)
+    elif a.style == "whiteboard":
+        _build_board(work)
+        argv = ["render", str(work / "wb_job"), str(out), "--workers", str(a.workers)]
+        if a.end:
+            argv += ["--end", str(a.end)]
+        _wb(argv)
+    else:
+        env = dict(os.environ, THAKI_VID_OUT=str(out))
+        subprocess.run([sys.executable, str(work / "scenes_3b1b.py"), str(work), *([a.scene] if a.scene else [])],
+                       check=True, env=env)
+    if out.exists() and not a.scene:
+        verify(out, work)
+
+
+def verify(out: Path, work: Path) -> bool:
+    tl = json.loads((work / "timeline.json").read_text())
+    v = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries",
+                        "stream=width,height,r_frame_rate,nb_frames", "-of", "json", str(out)],
+                       capture_output=True, text=True, check=True)
+    st = json.loads(v.stdout)["streams"][0]
+    has_audio = bool(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
+                                     "-of", "csv=p=0", str(out)], capture_output=True, text=True).stdout.strip())
+    frames, want = int(st.get("nb_frames", 0)), round(tl["total"] * 30)
+    ok = st["width"] == 1920 and st["height"] == 1080 and st["r_frame_rate"] == "30/1" and has_audio
+    full = abs(frames - want) <= 1
+    print(f"verify {out.name}: {st['width']}x{st['height']} {st['r_frame_rate']} fps, {frames} frames "
+          f"(timeline {want}{'' if full else ', partial render'}), audio {'yes' if has_audio else 'MISSING'} -> "
+          f"{'OK' if ok else 'FAIL'}", file=sys.stderr)
+    return ok
+
+
+def cmd_verify(a):
+    sys.exit(0 if verify(Path(a.file).resolve(), Path(a.work).resolve()) else 1)
+
+
+def cmd_doctor(a):
+    _load_env()
+    ok = True
+
+    def row(name, good, hint=""):
+        nonlocal ok
+        ok &= bool(good)
+        print(f"  [{'ok' if good else '--'}] {name}" + ("" if good else f"   {hint}"))
+
+    print(f"thaki-vid {__version__}")
+    row("ffmpeg + ffprobe", shutil.which("ffmpeg") and shutil.which("ffprobe"), "install ffmpeg (brew install ffmpeg)")
+    try:
+        from playwright.sync_api import sync_playwright
+        from .browser import launch
+        with sync_playwright() as p:
+            launch(p, []).close()
+        row("headless browser", True)
+    except BaseException as e:   # noqa: BLE001 - report, don't crash
+        row("headless browser", False, f"`playwright install chromium` or install Google Chrome ({e})")
+    row("ELEVENLABS_API_KEY / ELEVENLABS_VOICE_ID", os.getenv("ELEVENLABS_API_KEY") and os.getenv("ELEVENLABS_VOICE_ID"),
+        "export them or put them in .env")
+    try:
+        import manim  # noqa: F401
+        has_manim = True
+    except Exception:
+        has_manim = False
+    print(f"  [{'ok' if has_manim else '..'}] manim (3b1b style only)" + ("" if has_manim else "   pip install 'thaki-vid-gen[3b1b]'"))
+    print(f"  [{'ok' if shutil.which('latex') else '..'}] LaTeX (3b1b style only)" + ("" if shutil.which('latex') else "   install TeX Live / MacTeX / TinyTeX"))
+    sys.exit(0 if ok else 1)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="thaki-vid", description="Narrated explainer videos in five styles.")
+    ap.add_argument("--version", action="version", version=__version__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("new", help="start a project from the templates")
+    p.add_argument("work"); p.add_argument("--style", choices=[*STYLES, "all"], default="all"); p.set_defaults(f=cmd_new)
+    p = sub.add_parser("narrate", help="voice the script (ElevenLabs, cached)")
+    p.add_argument("work"); p.add_argument("--script"); p.add_argument("--dry-run", action="store_true",
+                                                                       help="check the script and print the character count only")
+    p.set_defaults(f=cmd_narrate)
+    p = sub.add_parser("stills", help="PNG stills at given seconds")
+    p.add_argument("work"); p.add_argument("--style", choices=STYLES, required=True); p.add_argument("--at", required=True)
+    p.set_defaults(f=cmd_stills)
+    p = sub.add_parser("render", help="render the video")
+    p.add_argument("work"); p.add_argument("--style", choices=STYLES, required=True); p.add_argument("--out")
+    p.add_argument("--workers", type=int, default=max(1, min(8, (os.cpu_count() or 4) - 2)))
+    p.add_argument("--end", type=float, help="stop after N seconds (quick test)")
+    p.add_argument("--scene", help="3b1b only: render one scene clip")
+    p.set_defaults(f=cmd_render)
+    p = sub.add_parser("verify", help="check a rendered file against the timeline")
+    p.add_argument("file"); p.add_argument("work"); p.set_defaults(f=cmd_verify)
+    p = sub.add_parser("doctor", help="check the local toolchain"); p.set_defaults(f=cmd_doctor)
+    a = ap.parse_args(argv)
+    a.f(a)
+
+
+if __name__ == "__main__":
+    main()

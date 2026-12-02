@@ -1,0 +1,9 @@
+/* HUMAIN light palette for board.html (override with WB_CSS=<file>). Same tokens as the app:
+   mint #00D49C, deep green #00795A, glow mid #009B72, ink #0A0F0D, muted #6B6B6B, border #E0E0E0. */
+:root{
+  --paper:#F5F5F5; --dot:#DADADA; --ink:#0A0F0D; --muted:#6B6B6B; --title:#00795A;
+  --blue:#009B72; --green:#00795A; --red:#B91C1C;
+  --hl:rgba(0,212,156,.32); --hl-blue:rgba(0,212,156,.22);
+  --line:#E0E0E0; --card:#FFFFFF;
+}
+th{background:#EEEEEE}
