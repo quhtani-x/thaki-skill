@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,8 @@ name = "thaki-vid-gen"
 version = "0.1.0"
 description = "Narrated explainer videos in five visual styles (whiteboard, 3Blue1Brown-style Manim, neon, editorial, live console), voiced once with ElevenLabs and synced word by word."
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "src/thaki_vid/whiteboard/vendor/KATEX_LICENSE.txt"]
 requires-python = ">=3.10"
 dependencies = ["playwright>=1.40", "requests>=2.28"]
 

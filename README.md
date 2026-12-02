@@ -17,6 +17,9 @@ Output: 1920×1080, 30 fps H.264 + AAC.
 
 ## Install
 
+The repository is private: you need read access to it (and `gh auth login` or a git
+credential) for `pip install git+https://...` to work.
+
 ```bash
 pip install "git+https://github.com/quhtani-x/thaki-vid-gen"            # whiteboard, neon, editorial, console
 pip install "thaki-vid-gen[3b1b] @ git+https://github.com/quhtani-x/thaki-vid-gen"   # + the Manim style
@@ -103,3 +106,7 @@ src/thaki_vid/
 skills/             one authoring guide per style
 tests/              offline tests (pytest)
 ```
+
+## License
+
+Apache-2.0 (see `LICENSE`). Vendored KaTeX is MIT (`src/thaki_vid/whiteboard/vendor/KATEX_LICENSE.txt`).
