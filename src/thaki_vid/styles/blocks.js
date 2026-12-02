@@ -294,16 +294,16 @@ B.rollout = (c, t, o) => {
   if (failed) labelB(c, "error rate up → automatic rollback", o.x, o.y + 180, P(t, T0(o) + o.fail * ev, .4), K, { color: K.error, font: BF(700, 22) });
 };
 
-// ---- small shared pieces -------------------------------------------------------------------------
-// metric: a labelled number that counts up. {label, from, to, digits, unit}
-B.metric = (c, t, o) => {
+// ---- serving numbers -------------------------------------------------------------------------
+// servingMetric: an inference number that counts up (TTFT, TPOT, tokens/s, GPU count…). {label, from, to, digits, unit}
+B.servingMetric = (c, t, o) => {
   const K = bp(o), p = P(t, T0(o), o.dur || 1.2, Ez.out), w = o.w || 260;
   c.save(); c.globalAlpha *= clamp(p * 3); rr(c, o.x, o.y, w, 110, 16); c.fillStyle = K.card; c.fill(); c.strokeStyle = K.border; c.lineWidth = 1.5; c.stroke(); c.restore();
   labelB(c, o.label, o.x + 18, o.y + 34, clamp(p * 3), K, { font: BF(600, 18), ls: 1 });
   labelB(c, fmt(lerp(o.from || 0, o.to, p), o.digits || 0) + (o.unit ? " " + o.unit : ""), o.x + 18, o.y + 86, clamp(p * 3), K, { font: BM(700, 36), color: o.color ? K[o.color] || o.color : K.primary });
 };
-// timeline: request phases on a time axis. {phases:[[label, start, end, "accent"|"primary"]], scale: px per unit}
-B.timeline = (c, t, o) => {
+// requestTimeline: one request's phases (queue, prefill, decode) on a time axis. {phases:[[label, start, end, "accent"|"primary"]], scale: px per unit}
+B.requestTimeline = (c, t, o) => {
   const K = bp(o), sc = o.scale || 4;
   c.save(); c.strokeStyle = K.sub; c.lineWidth = 2; polyline(c, [[o.x, o.y + 70], [o.x + (o.w || 900), o.y + 70]], P(t, T0(o), .6)); c.restore();
   o.phases.forEach(([lab, a, b, col], i) => { const p = P(t, T0(o) + .3 + i * .3, .6, Ez.inOut); if (p <= 0) return; const cc = K[col] || col || K.accent;

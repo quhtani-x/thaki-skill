@@ -119,6 +119,19 @@ def test_theme_override(tmp_path):
     assert th["dark"]["primary"] == "#FF00AA" and th["light"]["primary"] == "#00795A"
 
 
+# The built-in library is LLM-inference only (TOPICS.md). Adding a block means adding it here,
+# deliberately; anything general-purpose belongs in a project's own <work>/blocks/.
+INFERENCE_BLOCKS = {"tokens", "layers", "softmax", "matrix", "matmul", "kvCache", "gpu", "memoryBudget", "roofline",
+                    "batching", "bars", "tradeoff", "quantize", "speculative", "prefixCache", "parallel", "modality",
+                    "autoscale", "rollout", "servingMetric", "requestTimeline"}
+
+
+def test_builtin_blocks_are_inference_only():
+    import re as _re
+    src = (PKG / "styles" / "blocks.js").read_text()
+    assert set(_re.findall(r"^B\.(\w+) = ", src, _re.M)) == INFERENCE_BLOCKS
+
+
 def test_gallery_lists_every_block(tmp_path):
     from thaki_vid.gallery import DEMOS, build_gallery
     src = (PKG / "styles" / "blocks.js").read_text()

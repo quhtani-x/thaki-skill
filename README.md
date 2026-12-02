@@ -1,4 +1,4 @@
-# thaki-vid-gen
+# thaki-skill
 
 Narrated explainer videos in five visual styles. Write one script, voice it once with
 ElevenLabs, and render it as any (or all) of the styles. Every animation starts on the
@@ -17,12 +17,9 @@ Output: 1920×1080, 30 fps H.264 + AAC.
 
 ## Install
 
-The repository is private: you need read access to it (and `gh auth login` or a git
-credential) for `pip install git+https://...` to work.
-
 ```bash
-pip install "git+https://github.com/quhtani-x/thaki-vid-gen"            # whiteboard, neon, editorial, console
-pip install "thaki-vid-gen[3b1b] @ git+https://github.com/quhtani-x/thaki-vid-gen"   # + the Manim style
+pip install "git+https://github.com/quhtani-x/thaki-skill"            # whiteboard, neon, editorial, console
+pip install "thaki-vid-gen[3b1b] @ git+https://github.com/quhtani-x/thaki-skill"   # + the Manim style
 playwright install chromium        # or have Google Chrome installed; it is used automatically
 thaki-vid doctor                   # checks ffmpeg, browser, ElevenLabs settings, Manim/LaTeX
 ```

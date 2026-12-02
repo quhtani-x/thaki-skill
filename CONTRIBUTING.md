@@ -4,12 +4,16 @@ Everything below works per project (a work dir) without touching the package, an
 files can be contributed back as built-ins. Defaults: the HUMAIN theme, the inference blocks.
 
 ## 1. Blocks — new diagrams (most common)
+**Scope:** the built-in library holds only LLM-inference blocks for the four lessons in TOPICS.md
+(a test enforces the list). General-purpose blocks are never added to it. A block you need for
+your own lesson lives in your work dir and stays yours.
+
 A block is a function that draws one diagram at time `t`. Put it in `<work>/blocks/<name>.js`;
 every canvas style in that work dir, the interactive page and the gallery pick it up.
 
 ```js
-// <work>/blocks/gauge.js
-B.gauge = (c, t, o) => {
+// <work>/blocks/gpu_util.js — GPU utilisation for one phase
+B.gpuUtil = (c, t, o) => {
   const K = bp(o);                                  // theme colours: primary, accent, fg, sub, card, muted, border, error…
   const v = (o.value || .8) * P(t, o.t0 || 0, 1.2, Ez.out);   // 0 -> value, starting at t0
   c.save(); c.lineWidth = 22; c.strokeStyle = K.muted; c.beginPath(); c.arc(o.x, o.y, 120, Math.PI, 2 * Math.PI); c.stroke();
@@ -47,5 +51,6 @@ pitfalls you hit. Copy skills into `~/.claude/skills/` (or a project's `.claude/
 
 ## 6. Contributing back
 New built-in blocks go in `src/thaki_vid/styles/blocks.js` with a demo line in `gallery.py`
-(`DEMOS`); keep them inside the inference scope (see TOPICS.md). Run `pytest` and
+(`DEMOS`) and their name in `INFERENCE_BLOCKS` in `tests/test_smoke.py`. Only LLM-inference blocks
+for the TOPICS.md lessons are accepted; general-purpose ones are not. Run `pytest` and
 `thaki-vid blocks` before opening a pull request.

@@ -14,8 +14,7 @@ free-form block in `<work>/blocks/*.js` (CONTRIBUTING.md) — same theme, same t
 
 ## 0. Setup (once per machine)
 - `thaki-vid doctor`. If `thaki-vid` is missing:
-  `pip install "thaki-vid-gen[3b1b] @ git+https://github.com/quhtani-x/thaki-vid-gen"` (private repo:
-  needs access) and `playwright install chromium` unless Google Chrome is installed.
+  `pip install "thaki-vid-gen[3b1b] @ git+https://github.com/quhtani-x/thaki-skill"` and `playwright install chromium` unless Google Chrome is installed.
 - ElevenLabs: `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID` (env or `.env`). Missing → stop and ask;
   it is the only thing that can't be worked around.
 
@@ -64,7 +63,7 @@ scene unchanged, and never bend a new topic to fit the example's diagrams.
 ## 4. Visuals — one template per style
 Build scenes from the inference blocks first (`B.tokens`, `B.matmul`, `B.kvCache`, `B.gpu`,
 `B.batching`, `B.roofline`, `B.quantize`, `B.speculative`, `B.prefixCache`, `B.parallel`,
-`B.modality`, `B.autoscale`, `B.rollout`, …; table in `TOPICS.md`), then add free-form drawing or
+`B.modality`, `B.autoscale`, `B.rollout`, `B.servingMetric`, `B.requestTimeline`; table in `TOPICS.md`), then add free-form drawing or
 your own blocks where a lesson needs more. A new look: `thaki-vid new <work> --style <name>`
 starts a custom style from the starter. Colours: HUMAIN unless `<work>/theme.json` (`thaki-vid theme`).
 For each style, rewrite the scene content of its template following that style's skill:

@@ -11,7 +11,7 @@ block (`<work>/blocks/*.js`, see CONTRIBUTING.md) — free-form canvas code, sam
 | forward pass through layers | `B.layers`, `B.matmul` |
 | logits → probabilities → pick | `B.softmax` |
 | prefill vs decode | `B.matmul` (8×d vs 1×d), `B.kvCache` (prompt fill, then one column per step) |
-| TTFT / TPOT | `B.timeline`, `B.metric` |
+| TTFT / TPOT | `B.requestTimeline`, `B.servingMetric` |
 | compute- vs memory-bound | `B.gpu` (bytes flowing), `B.roofline` with decode/prefill points |
 Worked example: the template script + every style template (`thaki-vid new <work> --style all`).
 
@@ -21,7 +21,7 @@ Worked example: the template script + every style template (`thaki-vid new <work
 | GPU memory hierarchy | `B.gpu` |
 | what fills GPU memory (weights, KV cache, activations) | `B.memoryBudget`, `B.kvCache` (`bytesPerToken`) |
 | batching: static vs continuous | `B.batching` ×2 side by side (`policy: "static"` / `"continuous"`) |
-| benchmarking: throughput, latency, GPU generations | `B.bars`, `B.tradeoff` (latency vs throughput by batch size), `B.metric` |
+| benchmarking: throughput, latency, GPU generations | `B.bars`, `B.tradeoff` (latency vs throughput by batch size), `B.servingMetric` |
 
 ## 3. Making it fast — chapter 5
 | Animate | Blocks |
@@ -37,4 +37,4 @@ Worked example: the template script + every style template (`thaki-vid new <work
 | image / audio / embedding models | `B.modality` (`kind: "image" | "audio" | "embedding"`) |
 | autoscaling | `B.autoscale` |
 | rollouts | `B.rollout` (`fail: <stage>` shows an automatic rollback) |
-| cost / capacity numbers | `B.metric`, `B.bars` |
+| cost / capacity numbers | `B.servingMetric`, `B.bars` |

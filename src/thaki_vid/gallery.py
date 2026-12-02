@@ -28,8 +28,8 @@ DEMOS = [
     ("modality", "Other model types: image (or kind audio or embedding)", '{x:300,y:440,kind:"image",steps:8}'),
     ("autoscale", "Replicas following traffic", '{x:360,y:280,w:1200,h:420}'),
     ("rollout", "Canary rollout (add fail: 2 to see a rollback)", '{x:420,y:420,w:1080}'),
-    ("metric", "A counting metric card", '{x:820,y:480,label:"TTFT",to:180,unit:"ms",w:300}'),
-    ("timeline", "Request phases on a time axis", '{x:260,y:480,w:1400,scale:6,phases:[["queue",0,20,"muted"],["prefill",20,90,"accent"],["decode",90,230,"primary"]]}'),
+    ("servingMetric", "An inference metric counting up (TTFT, TPOT, tokens/s)", '{x:820,y:480,label:"TTFT",to:180,unit:"ms",w:300}'),
+    ("requestTimeline", "One request's phases: queue, prefill, decode", '{x:260,y:480,w:1400,scale:6,phases:[["queue",0,20,"muted"],["prefill",20,90,"accent"],["decode",90,230,"primary"]]}'),
 ]
 
 TEMPLATE = r"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
