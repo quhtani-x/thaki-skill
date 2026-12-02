@@ -23,4 +23,4 @@ thaki-vid = "thaki_vid.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-thaki_vid = ["styles/*", "templates/*", "whiteboard/*.html", "whiteboard/*.css", "whiteboard/vendor/*", "whiteboard/vendor/fonts/*"]
+thaki_vid = ["theme.json", "styles/*", "templates/*", "whiteboard/*.html", "whiteboard/*.css", "whiteboard/vendor/*", "whiteboard/vendor/fonts/*"]
