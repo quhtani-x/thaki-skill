@@ -4,6 +4,8 @@
   thaki-vid narrate <work> [--dry-run]      voice script.py once -> narration.m4a + timeline.json
   thaki-vid stills <work> --style neon --at 10,40
   thaki-vid render <work> --style neon [--out x.mp4] [--end 5]
+  thaki-vid build <work> [--styles ...]     every style present: MP4s + one interactive page
+  thaki-vid page <work> [--styles neon,editorial] [--out page.html]   interactive web page
   thaki-vid verify <file.mp4> <work>        frame count / size / duration against the timeline
   thaki-vid doctor                          check ffmpeg, browser, LaTeX, ElevenLabs settings
 """
@@ -63,7 +65,7 @@ def cmd_narrate(a):
     from .narrate import run
     work = Path(a.work).resolve()
     _load_env(work)
-    run(work, Path(a.script).resolve() if a.script else work / "script.py", dry_run=a.dry_run)
+    run(work, Path(a.script).resolve() if a.script else work / "script.py", dry_run=a.dry_run, silent=a.silent)
 
 
 def _need_timeline(work: Path):
@@ -136,6 +138,43 @@ def verify(out: Path, work: Path) -> bool:
     return ok
 
 
+def _present(work: Path) -> list[str]:
+    files = {"whiteboard": "build_board.py", "3b1b": "scenes_3b1b.py"}
+    return [s for s in STYLES if (work / files.get(s, f"{s}.html")).exists()]
+
+
+def cmd_build(a):
+    """Render every requested style to MP4, then one page with all of them."""
+    work = Path(a.work).resolve(); _need_timeline(work)
+    styles = [s.strip() for s in a.styles.split(",")] if a.styles else _present(work)
+    if not styles:
+        raise SystemExit("no style templates in the work dir (thaki-vid new <work> --style all)")
+    bad = []
+    for st in styles:
+        print(f"== {st}", file=sys.stderr)
+        r = argparse.Namespace(work=str(work), style=st, out=None, workers=a.workers, end=None, scene=None)
+        cmd_render(r)
+        if not verify(work / f"{st}.mp4", work):
+            bad.append(st)
+    if not a.no_page:
+        from .page import build
+        build(work, styles, work / "page.html")
+    print(f"done: {', '.join(f'{s}.mp4' for s in styles)}" + ("" if a.no_page else " + page.html")
+          + (f"  FAILED VERIFY: {bad}" if bad else ""), file=sys.stderr)
+    sys.exit(1 if bad else 0)
+
+
+def cmd_page(a):
+    from .page import build
+    work = Path(a.work).resolve(); _need_timeline(work)
+    styles = [s.strip() for s in a.styles.split(",")] if a.styles else \
+        [s for s in ("neon", "editorial", "console", "whiteboard", "3b1b")
+         if (work / {"whiteboard": "build_board.py", "3b1b": "3b1b.mp4"}.get(s, f"{s}.html")).exists()]
+    if not styles:
+        raise SystemExit("no style templates in the work dir (thaki-vid new <work> --style neon)")
+    build(work, styles, Path(a.out).resolve() if a.out else work / "page.html", embed_audio=not a.link_audio)
+
+
 def cmd_verify(a):
     sys.exit(0 if verify(Path(a.file).resolve(), Path(a.work).resolve()) else 1)
 
@@ -180,6 +219,7 @@ def main(argv=None):
     p = sub.add_parser("narrate", help="voice the script (ElevenLabs, cached)")
     p.add_argument("work"); p.add_argument("--script"); p.add_argument("--dry-run", action="store_true",
                                                                        help="check the script and print the character count only")
+    p.add_argument("--silent", action="store_true", help="free preview: estimated timings + a silent track, no ElevenLabs")
     p.set_defaults(f=cmd_narrate)
     p = sub.add_parser("stills", help="PNG stills at given seconds")
     p.add_argument("work"); p.add_argument("--style", choices=STYLES, required=True); p.add_argument("--at", required=True)
@@ -190,6 +230,14 @@ def main(argv=None):
     p.add_argument("--end", type=float, help="stop after N seconds (quick test)")
     p.add_argument("--scene", help="3b1b only: render one scene clip")
     p.set_defaults(f=cmd_render)
+    p = sub.add_parser("build", help="render every style present + the interactive page")
+    p.add_argument("work"); p.add_argument("--styles"); p.add_argument("--no-page", action="store_true")
+    p.add_argument("--workers", type=int, default=max(1, min(8, (os.cpu_count() or 4) - 2)))
+    p.set_defaults(f=cmd_build)
+    p = sub.add_parser("page", help="build an interactive explainer web page")
+    p.add_argument("work"); p.add_argument("--styles", help="comma list; default: every style present in the work dir")
+    p.add_argument("--out"); p.add_argument("--link-audio", action="store_true", help="reference narration.m4a instead of embedding it")
+    p.set_defaults(f=cmd_page)
     p = sub.add_parser("verify", help="check a rendered file against the timeline")
     p.add_argument("file"); p.add_argument("work"); p.set_defaults(f=cmd_verify)
     p = sub.add_parser("doctor", help="check the local toolchain"); p.set_defaults(f=cmd_doctor)

@@ -9,16 +9,20 @@ is not in the alignment stops the build instead of falling back to even pacing.
 
 TITLE = "How a Token Is Made"
 SUBTITLE = "Learn Inference · Chapters 0–2"
+# optional, for `thaki-vid page`: the line under the page title, and per scene `kicker` /
+# `takeaway` (a "Key idea" callout). Display only: they never change the narration.
+INTRO = ("Follow one request through an inference engine: how prefill and decode make tokens, "
+         "what TTFT and TPOT measure, and why decode is limited by memory, not math.")
 
 SCENES = [
-    dict(id="s01", title="How a token is made", narration=(
+    dict(id="s01", kicker="Introduction", takeaway="Tokens stream one at a time; the first one arrives later than the rest.", title="How a token is made", narration=(
         "Every time you send a prompt to a language model, the answer comes back one token at a time. "
         "In this video, we follow a single request through the inference engine, and see how each token is made, "
         "why the first one takes longer than the rest, and what really limits the speed."),
         cues=dict(prompt="Every time you send", stream="one token at a time", follow="we follow a single request",
                   first="why the first one", limit="what really limits")),
 
-    dict(id="s02", title="The generation loop", narration=(
+    dict(id="s02", kicker="The basics", takeaway="One forward pass makes one token. Generation is that pass in a loop.", title="The generation loop", narration=(
         "First, your text is split into tokens, small pieces of words, and each one becomes a number. "
         "The model runs a forward pass over those tokens: dozens of transformer layers, each one mostly matrix multiplication. "
         "At the end, it gives a score to every token in its vocabulary. "
@@ -29,7 +33,7 @@ SCENES = [
                   pick="pick one token", append="add it to the sequence", again="run the model again",
                   loop="This loop is called")),
 
-    dict(id="s03", title="Phase 1: prefill", narration=(
+    dict(id="s03", kicker="Two phases", takeaway="Prefill reads the whole prompt in parallel and fills the KV cache.", title="Phase 1: prefill", narration=(
         "But this loop has two very different phases. The first is called prefill. "
         "Here, the model reads your whole prompt at once. Every prompt token goes through every layer in parallel, "
         "as one big matrix multiplication. Along the way, each layer saves the keys and values it computed for every token. "
@@ -37,7 +41,7 @@ SCENES = [
         cues=dict(two="two very different phases", prefill="The first is called prefill", whole="reads your whole prompt",
                   parallel="in parallel", saves="each layer saves", kv="That saved memory", first="Prefill ends")),
 
-    dict(id="s04", title="Phase 2: decode", narration=(
+    dict(id="s04", kicker="Two phases", takeaway="Decode runs once per output token and reuses the KV cache.", title="Phase 2: decode", narration=(
         "Then comes decode. Now the model makes one token per step. "
         "Each step processes only the newest token, and reuses the K V cache instead of recomputing the whole prompt. "
         "The new token's keys and values are added to the cache, the next token is picked, "
@@ -47,7 +51,7 @@ SCENES = [
                   reuse="reuses the K V cache", grow="are added to the cache", repeat="the loop repeats",
                   stop="a stop token", once="Prefill happens once", hundreds="Decode happens hundreds")),
 
-    dict(id="s05", title="TTFT and TPOT", narration=(
+    dict(id="s05", kicker="Latency", takeaway="Latency ≈ TTFT + TPOT × (N − 1). Prefill sets TTFT; decode sets TPOT.", title="TTFT and TPOT", narration=(
         "These two phases map onto the two numbers users actually feel. "
         "Time to first token, or T T F T, is the wait from sending the request to seeing the first word. "
         "It is mostly prefill, so it grows with the length of the prompt. "
@@ -59,7 +63,7 @@ SCENES = [
                   tpot="Time per output token", decode="It is set by decode", total="total latency is about",
                   example="Say the first token", twenty="takes twenty", ten="about ten seconds")),
 
-    dict(id="s06", title="Two resources", narration=(
+    dict(id="s06", kicker="The GPU", takeaway="Arithmetic intensity (ops per byte) decides whether compute or bandwidth runs out first.", title="Two resources", narration=(
         "So why are the two phases so different? A G P U has two resources that matter here. "
         "Compute: how many math operations it can do every second. "
         "And memory bandwidth: how many bytes it can move every second, from memory into the chips that do the math. "
@@ -69,14 +73,14 @@ SCENES = [
                   bandwidth="And memory bandwidth", move="from memory into the chips", wait="has to wait for its data",
                   ratio="The ratio of operations", decides="it decides which")),
 
-    dict(id="s07", title="Prefill is compute-bound", narration=(
+    dict(id="s07", kicker="The GPU", takeaway="Prefill reuses every weight across the whole prompt: compute-bound.", title="Prefill is compute-bound", narration=(
         "In prefill, every weight loaded from memory is used for every token in the prompt. "
         "Load it once, and multiply it by a thousand tokens. That is a lot of math for every byte. "
         "The math units are the bottleneck, so we say prefill is compute-bound."),
         cues=dict(weight="every weight loaded", once="Load it once", thousand="by a thousand tokens",
                   lot="a lot of math", bound="we say prefill")),
 
-    dict(id="s08", title="Decode is memory-bound", narration=(
+    dict(id="s08", kicker="The GPU", takeaway="Decode reads every weight for a single token: memory-bound.", title="Decode is memory-bound", narration=(
         "Decode is the opposite. To make one token, the G P U must read every weight in the model, plus the whole K V cache, "
         "and it uses each weight for just one token. "
         "Take an eight billion parameter model at sixteen bits. That is sixteen gigabytes to read for every single token. "
@@ -87,7 +91,7 @@ SCENES = [
                   bw="about three terabytes", ms="over five milliseconds", idle="mostly sit idle",
                   bound="Decode is memory-bound")),
 
-    dict(id="s09", title="The roofline", narration=(
+    dict(id="s09", kicker="The roofline", takeaway="Below the ridge point you are limited by memory; above it, by compute.", title="The roofline", narration=(
         "We can put all of this on one chart, called the roofline. "
         "Across the bottom is arithmetic intensity. Up the side is the performance we can reach. "
         "On the left, performance climbs as intensity grows. Here we are limited by memory. "
@@ -98,7 +102,7 @@ SCENES = [
                   slope="On the left", memory="limited by memory", roof="On the right", compute="limited by compute",
                   decode="Decode sits low", prefill="Prefill sits up", ridge="the corner where")),
 
-    dict(id="s10", title="What this means", narration=(
+    dict(id="s10", kicker="Recap", takeaway="Make prefill cheaper to cut TTFT; move fewer bytes per token to cut TPOT.", title="What this means", narration=(
         "This one picture explains most of inference engineering. "
         "To cut the time to first token, make prefill cheaper, or skip it with prefix caching. "
         "To cut the time per output token, move fewer bytes per token with quantization, "

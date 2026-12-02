@@ -51,3 +51,7 @@ class S05(Base):
 - Every `self.go(cue)` must be reachable: the sum of run_times since the previous cue must be
   shorter than the gap, or that animation starts late (DRIFT).
 - Last scene: `end()` pads to the track total.
+
+## New topics
+The scene classes are example content: write new ones per topic. `T`, `M`, `chip`, `grid`, `Base.go/end/kicker` are generic; Manim's own Axes, NumberPlane, graphs and transforms cover most subjects.
+Draft with `thaki-vid narrate <work> --silent` (free, estimated timings) before voicing.

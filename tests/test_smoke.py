@@ -57,3 +57,39 @@ def test_whiteboard_builder_writes_a_job(tmp_path):
     plan = json.loads((w / "wb_job" / "scene_plan.timed.json").read_text())
     clock = json.loads((w / "wb_job" / "scene_clock.json").read_text())["durations"]
     assert len(plan["scenes"]) >= 10 and abs(sum(clock.values()) - T) < .01
+
+
+def _fake_work(tmp_path):
+    w = tmp_path / "w"
+    cli.main(["new", str(w), "--style", "all"])
+    mod = narrate.load_script(w / "script.py")
+    T, scenes = 0.6, []
+    for sc in mod.SCENES:
+        cues = {n: T + .3 + .5 * i for i, n in enumerate(sc["cues"])}
+        dur = .5 * len(cues) + 2
+        words = [[x, T + .1 * k, T + .1 * k + .08] for k, x in enumerate(sc["narration"].split())]
+        scenes.append(dict(id=sc["id"], title=sc["title"], start=T, dur=dur, words=words, cues=cues))
+        T += dur
+    (w / "timeline.json").write_text(json.dumps(dict(title=mod.TITLE, subtitle=mod.SUBTITLE, total=T, scenes=scenes)))
+    (w / "narration.m4a").write_bytes(b"\0" * 64)
+    return w
+
+
+def test_page_is_one_self_contained_file(tmp_path):
+    w = _fake_work(tmp_path)
+    cli.main(["page", str(w), "--styles", "neon,editorial,console,whiteboard"])
+    html = (w / "page.html").read_text()
+    data = html[html.index("window.DATA="):html.index("</script></body>")]
+    assert "</script>" not in data                       # embedded documents are escaped
+    assert html.count("data:audio/mp4;base64,") == 1      # narration embedded once
+    assert '"s10"' in data and "Key idea" in html and "Play all" in html
+
+
+def test_silent_narration_and_markers(tmp_path):
+    w = tmp_path / "w"
+    cli.main(["new", str(w), "--style", "whiteboard"])
+    cli.main(["narrate", str(w), "--silent"])
+    tl = json.loads((w / "timeline.json").read_text())
+    assert tl["silent"] and tl["total"] > 60 and all(s["cues"] for s in tl["scenes"])
+    src = (w / "build_board.py").read_text()       # splice markers must appear exactly once
+    assert src.count("# ---- s01") == 1 and src.count("# ---- write the job dir") == 1

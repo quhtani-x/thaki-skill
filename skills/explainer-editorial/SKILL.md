@@ -45,3 +45,7 @@ s07(c, t, S) {
 - The look depends on restraint: no glow, no gradients beyond the background wash, one
   accent colour per figure, generous whitespace. Big numbers carry the story.
 - Light backgrounds show every overlap — check stills where the kinetic stack is tallest.
+
+## New topics
+Every function in `SCENES` is example content. `folio`, `kinetic`, `num`, `cap`, `box`, `line`, `stampFlat` are generic (the running head reads the project's SUBTITLE/TITLE); `tokenGrid` is inference-specific. Charts: map your domain to the figure column with small `x()`/`y()` helpers and draw with `line()`.
+Draft with `thaki-vid narrate <work> --silent` (free, estimated timings) before voicing.

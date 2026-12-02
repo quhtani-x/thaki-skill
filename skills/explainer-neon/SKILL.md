@@ -44,3 +44,7 @@ s03(c, t, S) {
   weight must be added to `FONTS` or it renders in a fallback serif.
 - Glow is `shadowBlur` — keep it on accents, not body text, or the frame turns to mush.
 - Particles: `((t - t0) * speed + j / n) % 1` along a path gives endless deterministic flow.
+
+## New topics
+Every function in `SCENES` is example content. For a new topic write new scene functions from the helpers; `kicker`, `pill`, `glowLine`, `stamp`, `recap` are generic, `stack`/`kvGrid`/`meters`/`gpuSide` are inference-flavoured — reuse them only when they truly fit.
+Draft with `thaki-vid narrate <work> --silent` (free, estimated timings) before voicing.

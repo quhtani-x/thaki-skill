@@ -68,12 +68,25 @@ def check(script) -> int:
     return sum(len(s["narration"]) for s in script.SCENES)
 
 
-def run(work: Path, script_path: Path, dry_run: bool = False) -> dict:
+def silent_voice(sc) -> tuple[list, float]:
+    """Estimated word timings at ~2.6 words/s (longer pauses after punctuation), no audio.
+    For drafting and previewing a new topic's visuals before paying for the voice."""
+    t, words = 0.15, []
+    for w in sc["narration"].split():
+        d = 0.16 + 0.045 * len(re.sub(r"\W", "", w))
+        words.append([w, round(t, 3), round(t + d, 3)])
+        t += d + (0.32 if w[-1] in ".!?" else 0.14 if w[-1] in ",;:" else 0.05)
+    return words, round(t + 0.2, 3)
+
+
+def run(work: Path, script_path: Path, dry_run: bool = False, silent: bool = False) -> dict:
     script = load_script(script_path)
     chars = check(script)
     print(f"{len(script.SCENES)} scenes, {chars} characters to voice (cached scenes are free)", file=sys.stderr)
     if dry_run:
         return {}
+    if silent:
+        return _assemble(work, script, [(None, *silent_voice(sc)) for sc in script.SCENES], silent=True)
     elevenlabs.prefer_ipv4()
     model = elevenlabs.settings()[2]
     cache = work / "tts"
@@ -95,7 +108,11 @@ def run(work: Path, script_path: Path, dry_run: bool = False) -> dict:
 
     with ThreadPoolExecutor(4) as pool:
         voiced = list(pool.map(voice, range(len(scenes))))
+    return _assemble(work, script, voiced)
 
+
+def _assemble(work: Path, script, voiced, silent: bool = False) -> dict:
+    scenes = script.SCENES
     T, rows, clips = LEAD, [], []
     for k, (sc, (mp3, words, dur)) in enumerate(zip(scenes, voiced)):
         d = round(dur + (TAIL if k == len(scenes) - 1 else PAD), 3)
@@ -107,6 +124,13 @@ def run(work: Path, script_path: Path, dry_run: bool = False) -> dict:
     total = round(T, 3)
 
     m4a = work / "narration.m4a"
+    if silent:      # a silent track of the estimated length, so renders and pages work unchanged
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", f"{total:.3f}",
+                        "-c:a", "aac", "-b:a", "64k", str(m4a)], check=True)
+        tl = dict(title=script.TITLE, subtitle=script.SUBTITLE, total=total, scenes=rows, silent=True)
+        (work / "timeline.json").write_text(json.dumps(tl, indent=1))
+        print(f"SILENT preview track {total / 60:.2f} min (estimated timings, no voice) -> {work}", file=sys.stderr)
+        return tl
     inputs = sum((["-i", str(f)] for f, _ in clips), [])
     graph = f"anullsrc=r=44100:cl=mono,atrim=0:{LEAD}[lead];"
     graph += "".join(f"[{i}:a]aresample=44100,aformat=channel_layouts=mono,apad=whole_dur={d}[a{i}];" for i, (_, d) in enumerate(clips))

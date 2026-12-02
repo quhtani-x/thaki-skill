@@ -46,3 +46,7 @@ Template: `<work>/console.html` (created by `thaki-vid new`), a complete worked 
 - Keep callouts beside the spotlit panel, not on top of it.
 - Fonts `F(w,s)` Inter, `M(w,s)` JetBrains Mono; list new sizes in `FONTS`.
 - Don't name any helper `overlay` (lib.js reserves it).
+
+## New topics
+The dashboard is part of the topic: for a new subject, redesign the simulation (`setup`, `phase`, `util`…) and the panels so they show that subject's system running, then write the guidance layer. Keep the card/spotlight/notes/panel machinery.
+Draft with `thaki-vid narrate <work> --silent` (free, estimated timings) before voicing.

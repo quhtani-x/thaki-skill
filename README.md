@@ -40,6 +40,7 @@ ElevenLabs: set `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID` in the environmen
 thaki-vid new my-video --style neon          # script.py + neon.html (a full worked example)
 # edit my-video/script.py: your title, scenes, narration and cue phrases
 thaki-vid narrate my-video --dry-run         # checks every cue, prints the character count (no cost)
+thaki-vid narrate my-video --silent          # free draft: estimated timings + silent track, preview everything
 thaki-vid narrate my-video                   # voices it once -> narration.m4a + timeline.json
 # edit my-video/neon.html: one scene function per narration scene
 thaki-vid stills my-video --style neon --at 10,40,90
@@ -52,6 +53,26 @@ Same narration, another style: `thaki-vid new my-video --style editorial`, edit
 The templates contain a complete ~4.5-minute example, *How a token is made* (prefill vs
 decode, TTFT/TPOT, compute- vs memory-bound) — render it as-is first to see each style:
 `thaki-vid new demo && thaki-vid narrate demo && thaki-vid render demo --style console`.
+
+## Interactive web page
+
+```bash
+thaki-vid page my-video                       # -> my-video/page.html
+thaki-vid page my-video --styles neon,editorial
+```
+
+Instead of (or as well as) an MP4, build a long-form interactive explainer: one section per
+scene with its narration as a clickable transcript, the scene's animation running **live**
+in the browser, Play / Pause / Step / Replay, a caption for every step (the sentence that
+introduces it), a progress bar per step, an optional "Key idea" callout, a sticky section
+menu, **Play all**, and a switcher between every style you have in the work dir. Space
+plays/pauses, → steps.
+
+The live styles (neon, editorial, console, whiteboard) and the narration are embedded, so
+the page is a single file (needs internet only for web fonts). The 3b1b style plays the
+matching stretch of `<work>/3b1b.mp4`, which must stay next to the page.
+Optional script fields for the page: `INTRO` (line under the title) and per scene
+`kicker` and `takeaway`; they never change the narration (no voice cost).
 
 ## The script
 
@@ -73,6 +94,13 @@ SCENES = [
 - Write numbers as words, and spell initialisms with spaces ("T T F T", "G P U") so the
   voice spells them.
 - Narration is cached by text hash in `<work>/tts`: rerunning with unchanged scenes is free.
+
+## Any topic
+
+The templates contain one worked example; every new topic gets its own scene content (the
+pipeline, timing, renderers and page are topic-agnostic). `skills/thaki-skill` explains what to
+keep and what to write, and `narrate --silent` lets you build and check the visuals before paying
+for the voice.
 
 ## Styles in depth
 
@@ -100,6 +128,7 @@ src/thaki_vid/
   narrate.py        script -> ElevenLabs -> narration.m4a + timeline.json
   elevenlabs.py     minimal client (with-timestamps endpoints)
   render_html.py    canvas styles -> MP4 (parallel headless Chrome capture)
+  page.py           interactive explainer web page (live styles + narration)
   styles/           lib.js runtime + neon / editorial / console templates
   whiteboard/       board.html, renderer, HUMAIN theme, vendored KaTeX (MIT)
   templates/        script.py, whiteboard_build.py, scenes_3b1b.py

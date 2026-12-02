@@ -53,3 +53,7 @@ layers, small square grids for caches/matrices, brackets made from 4-point paths
 - Labels too small: `T()` scales sizes ×1.3 for video; keep sizes ≥ 15.
 - Text colliding with drawings: check stills at every section's busiest moment.
 - Sections taller than a page are scaled down by the board; prefer splitting at a cue.
+
+## New topics
+The sections in the template are example content: replace all of them. The graph block is a blank 100×56 canvas, so curves (sample a function into points), cycles, flows, apparatus and maps are all paths + text. Bullets and solve blocks carry any text or LaTeX.
+Draft with `thaki-vid narrate <work> --silent` (free, estimated timings) before voicing.

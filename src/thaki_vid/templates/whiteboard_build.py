@@ -7,8 +7,8 @@ Writes <work>/wb_job (scene_plan.timed.json, scene_clock.json, scenes/lesson_aud
 The graph block is the free-form canvas: axes off, its items (paths with arrow heads,
 rectangles, dots, text) draw the diagrams stroke by stroke, each stage starting on its
 spoken cue. Sections may split one narration scene at a cue; their clock still sums to
-the narration exactly. Replace the sections between "# ---- s01" and "# ---- write the
-job dir" with your own; the worked example is "How a token is made".
+the narration exactly. Replace the section code (from the s01 marker comment down to the
+"write the job dir" marker comment) with your own; the worked example is "How a token is made".
 """
 from __future__ import annotations
 
