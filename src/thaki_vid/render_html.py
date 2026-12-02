@@ -63,10 +63,18 @@ def chunk(args):
     return k, f1 - f0
 
 
+def _composed(style: Path, work: Path) -> Path:
+    """The style with theme, runtime, blocks, the work dir's own blocks and images inlined."""
+    from .compose import write
+    return write(work, style.stem)
+
+
 def stills(style: Path, work: Path, times: list[float]) -> Path:
     from playwright.sync_api import sync_playwright
+    name = style.stem
+    style = _composed(style, work)
     tl = json.loads((work / "timeline.json").read_text())
-    out = work / f"stills_{style.stem}"; out.mkdir(exist_ok=True)
+    out = work / f"stills_{name}"; out.mkdir(exist_ok=True)
     with sync_playwright() as p:
         browser, page = open_page(p, style, tl)
         errs = []
@@ -82,6 +90,7 @@ def stills(style: Path, work: Path, times: list[float]) -> Path:
 
 def render(style: Path, work: Path, out: Path, workers: int = 8, end: float | None = None) -> Path:
     tl_path = work / "timeline.json"; tl = json.loads(tl_path.read_text())
+    style = _composed(style, work)
     wall = time.time()
     end = min(end or tl["total"], tl["total"])
     n = int(round(end * FPS))

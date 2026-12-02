@@ -1,0 +1,43 @@
+<!doctype html>
+<!-- A starter canvas style. Copy it, rename it (thaki-vid new <work> --style mystyle), and write one
+     function per scene in SCENES using the inference blocks (B.tokens, B.matmul, B.kvCache, B.gpu,
+     B.batching, B.roofline, B.quantize, B.speculative, B.prefixCache, B.parallel, B.modality,
+     B.autoscale, B.rollout, B.metric, …) or your own drawing code. Scenes without a function use
+     SCENES._default. The runtime (lib.js) is inlined at render time: theme, blocks, your
+     <work>/blocks/*.js and <work>/assets/* images included. Paint from t alone. -->
+<html><head><meta charset="utf-8">
+<style>html,body{margin:0;background:#0A0F0D;overflow:hidden}canvas{display:block}</style>
+</head><body><canvas id="c"></canvas>
+<script src="lib.js"></script>
+<script>
+const FONTS = ["800 76px Inter", "600 30px Inter", "500 26px Inter", "600 24px 'JetBrains Mono'"];
+// "dark" or "light": which half of the theme this style uses (HUMAIN by default)
+const PAL = themed("dark", { bg: "#0A0F0D", card: "#141A17", muted: "#1E2622", border: "#2A3530", fg: "#E8EEEB", sub: "#93A49C",
+  primary: "#D0F94A", accent: "#00D49C", error: "#F87171" });
+function bg(c, t) {
+  c.fillStyle = PAL.bg; c.fillRect(0, 0, W, H);
+  const g = c.createRadialGradient(1700, -60, 0, 1700, -60, 1000);
+  g.addColorStop(0, hexA(PAL.primary, .10)); g.addColorStop(1, hexA(PAL.primary, 0)); c.fillStyle = g; c.fillRect(0, 0, W, H);
+}
+function heading(c, S, t) {
+  const n = SC.indexOf(S) + 1, a = P(t, S.start, .6);
+  txt(c, String(n).padStart(2, "0"), 96, 120, { font: "600 24px 'JetBrains Mono'", color: PAL.primary, alpha: a });
+  txt(c, S.title, 150, 120, { font: "600 30px Inter", color: PAL.fg, alpha: a });
+}
+const SCENES = {
+  // the fallback: title + the words being spoken, so a new project previews before any scene is written
+  _default(c, t, S) {
+    heading(c, S, t);
+    const said = S.words.filter(w => w[1] <= t).slice(-14).map(w => w[0]).join(" ");
+    txt(c, said, W / 2, H / 2, { font: "600 30px Inter", color: PAL.sub, align: "center" });
+  },
+  // example: a scene built from blocks (rename s01 to one of your scene ids)
+  s01(c, t, S) {
+    heading(c, S, t);
+    const t0 = S.start + .5;
+    B.tokens(c, t, { x: 140, y: 300, words: ["The", "sky", "is", "blue"], ids: [791, 13050, 374, 6437], t0 });
+    B.layers(c, t, { x: 140, y: 420, w: 760, h: 260, n: 8, t0: t0 + 1, pulses: [t0 + 2, t0 + 4], label: "transformer layers" });
+    B.softmax(c, t, { x: 1080, y: 420, h: 260, labels: ["blue", "clear", "grey", "dark"], logits: [7.1, 5.9, 5.2, 4.8], t0: t0 + 2, tProbs: t0 + 4, tPick: t0 + 5.5 });
+  },
+};
+</script></body></html>

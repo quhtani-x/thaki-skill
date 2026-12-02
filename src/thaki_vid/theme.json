@@ -1,0 +1,7 @@
+{
+  "name": "HUMAIN",
+  "dark":  {"bg": "#0A0F0D", "card": "#141A17", "muted": "#1E2622", "border": "#2A3530", "fg": "#E8EEEB", "sub": "#93A49C",
+            "primary": "#D0F94A", "accent": "#00D49C", "glow2": "#95B432", "glow3": "#60781D", "error": "#F87171", "onPrimary": "#0A0F0D"},
+  "light": {"bg": "#F5F5F5", "card": "#FFFFFF", "muted": "#EEEEEE", "border": "#E0E0E0", "fg": "#0A0F0D", "sub": "#6B6B6B",
+            "primary": "#00795A", "accent": "#00D49C", "glow2": "#009B72", "glow3": "#00795A", "error": "#B91C1C", "onPrimary": "#FFFFFF"}
+}

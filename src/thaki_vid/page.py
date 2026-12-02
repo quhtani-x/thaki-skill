@@ -21,15 +21,20 @@ import sys
 from pathlib import Path
 
 PKG = Path(__file__).resolve().parent
-CANVAS = ("neon", "editorial", "console")
-DARK = {"neon", "console", "3b1b"}
+SPECIAL = ("whiteboard", "3b1b")          # everything else is a canvas style page
+LIGHT = {"editorial", "whiteboard"}
 LABEL = {"neon": "Neon", "editorial": "Editorial", "console": "Live console", "whiteboard": "Whiteboard", "3b1b": "3Blue1Brown"}
 
 
+def _is_light(work: Path, style: str) -> bool:
+    if style in LIGHT or style in ("neon", "console", "3b1b"):
+        return style in LIGHT
+    return 'themed("light"' in (work / f"{style}.html").read_text()      # custom styles declare their mode
+
+
 def _canvas_doc(work: Path, style: str) -> str:
-    html = (work / f"{style}.html").read_text()
-    lib = (work / "lib.js").read_text() if (work / "lib.js").exists() else (PKG / "styles" / "lib.js").read_text()
-    return html.replace('<script src="lib.js"></script>', "<script>\n" + lib + "\n</script>")
+    from .compose import compose
+    return compose(work, style)
 
 
 def _whiteboard_doc(work: Path) -> tuple[str, dict]:
@@ -67,7 +72,7 @@ def _steps(sc: dict, row: dict) -> list[dict]:
     return out
 
 
-def build(work: Path, styles: list[str], out: Path, embed_audio: bool = True) -> Path:
+def build(work: Path, styles: list[str], out: Path, embed_audio: bool = True, downloads: bool = False) -> Path:
     from .narrate import load_script
     tl = json.loads((work / "timeline.json").read_text())
     script = load_script(work / "script.py")
@@ -80,9 +85,7 @@ def build(work: Path, styles: list[str], out: Path, embed_audio: bool = True) ->
                          "words": row["words"], "steps": _steps(sc, row)})
     docs, extra = {}, {}
     for st in styles:
-        if st in CANVAS:
-            docs[st] = _canvas_doc(work, st)
-        elif st == "whiteboard":
+        if st == "whiteboard":
             docs[st], extra["whiteboard"] = _whiteboard_doc(work)
         elif st == "3b1b":
             video = work / "3b1b.mp4"
@@ -90,16 +93,24 @@ def build(work: Path, styles: list[str], out: Path, embed_audio: bool = True) ->
                 raise SystemExit(f"3b1b: render it first (thaki-vid render {work} --style 3b1b) -> {video}")
             rel = Path(__import__("os").path.relpath(video, out.parent)).as_posix()
             docs[st] = None; extra["3b1b"] = {"src": rel}
+        elif (work / f"{st}.html").exists():
+            docs[st] = _canvas_doc(work, st)
         else:
-            raise SystemExit(f"unknown style {st}")
+            raise SystemExit(f"style {st}: no {st}.html in {work}")
     audio = ("data:audio/mp4;base64," + base64.b64encode((work / "narration.m4a").read_bytes()).decode()
              if embed_audio else Path(__import__("os").path.relpath(work / "narration.m4a", out.parent)).as_posix())
     data = {"title": tl["title"], "subtitle": tl.get("subtitle", ""), "intro": getattr(script, "INTRO", ""),
-            "total": tl["total"], "sections": sections, "styles": styles, "labels": {s: LABEL[s] for s in styles},
-            "dark": [s for s in styles if s in DARK], "extra": extra, "timeline": tl}
+            "total": tl["total"], "sections": sections, "styles": styles, "labels": {s: LABEL.get(s, s.replace("_", " ").title()) for s in styles},
+            "dark": [s for s in styles if not _is_light(work, s)],
+            "downloads": [f.name for f in (work / f"{s}.mp4" for s in styles) if f.exists()] if downloads else [], "extra": extra, "timeline": tl}
     # embedded documents contain </script>; escape it so the page's own script tag survives
     safe = lambda o: json.dumps(o).replace("</", "<\\/").replace("<!--", "<\\!--")
     page = TEMPLATE.replace("/*DATA*/", "window.DATA=" + safe(data) + ";window.DOCS=" + safe(docs) + ";")
+    from . import theme
+    th = theme.load(work)
+    css = lambda m: (f"--bg:{th[m]['bg']};--card:{th[m]['card']};--muted:{th[m]['muted']};--border:{th[m]['border']};--fg:{th[m]['fg']};"
+                     f"--sub:{th[m]['sub']};--accent:{th[m]['primary']};--accent2:{th[m]['accent']};--on:{th[m]['onPrimary']}")
+    page = page.replace("/*THEME*/", f":root{{{css('dark')}}} body.light{{{css('light')}}}")
     page = page.replace("%AUDIO%", audio).replace("%TITLE%", tl["title"])
     out.write_text(page)
     print(f"{out}  ({out.stat().st_size / 1e6:.1f} MB, {len(sections)} sections, styles: {', '.join(styles)})", file=sys.stderr)
@@ -158,6 +169,8 @@ h2{font-size:32px;line-height:1.2;margin:6px 0 16px;letter-spacing:-.01em}
 .take{margin:22px 0 0;border-left:3px solid var(--accent);background:color-mix(in srgb,var(--accent) 7%,var(--card));border-radius:0 14px 14px 0;padding:14px 20px}
 .take .kick{font-size:12px}
 footer{color:var(--sub);font-size:14px;padding:64px 0}
+/*THEME*/
+.dl{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}.dl a{color:var(--accent);font:600 15px Inter;text-decoration:none;border:1px solid var(--border);border-radius:10px;padding:8px 12px}
 @media (max-width:640px){body{font-size:16px}h2{font-size:26px}.ctl .stepn{width:100%;margin:0}}
 </style></head><body>
 <header class="hero wrap">
@@ -168,7 +181,7 @@ footer{color:var(--sub);font-size:14px;padding:64px 0}
 </header>
 <nav class="toc"><div class="wrap" id="toc"></div></nav>
 <main class="wrap" id="main"></main>
-<footer class="wrap">Narrated and animated with thaki-vid. Click any word to jump there; Step moves one idea at a time.</footer>
+<footer class="wrap">Narrated and animated with thaki-vid. Click any word to jump there; Step moves one idea at a time.<div class="dl" id="dl"></div></footer>
 <audio id="aud" preload="auto" src="%AUDIO%"></audio>
 <script>
 /*DATA*/
@@ -303,6 +316,7 @@ S.forEach(o => { io.observe(o.el); paint(o, o.t); });
 const io2 = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) S.forEach(o => o.link.classList.toggle("on", o.el === e.target)); }),
   {rootMargin: "-40% 0px -55% 0px"});
 S.forEach(o => io2.observe(o.el));
+(D.downloads || []).forEach(f => { const a = document.createElement("a"); a.href = f; a.download = ""; a.textContent = "⬇ " + f; document.getElementById("dl").appendChild(a); });
 setStyle(style);
 </script></body></html>
 """

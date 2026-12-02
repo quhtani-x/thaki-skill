@@ -11,8 +11,8 @@
 <script src="lib.js"></script>
 <script>
 const FONTS = ["800 40px Inter", "700 28px Inter", "600 24px Inter", "500 22px Inter", "400 22px Inter", "700 24px 'JetBrains Mono'", "600 20px 'JetBrains Mono'", "400 18px 'JetBrains Mono'"];
-const PAL = { bg: "#0A0F0D", card: "#141A17", muted: "#1E2622", border: "#2A3530", fg: "#E8EEEB", sub: "#93A49C",
-  lime: "#D0F94A", mint: "#00D49C", red: "#F87171", onp: "#0A0F0D" };
+const PAL = themed("dark", { bg: "#0A0F0D", card: "#141A17", muted: "#1E2622", border: "#2A3530", fg: "#E8EEEB", sub: "#93A49C",
+  lime: "#D0F94A", mint: "#00D49C", red: "#F87171", onp: "#0A0F0D" });
 const F = (w, s) => `${w} ${s}px Inter`, M = (w, s) => `${w} ${s}px 'JetBrains Mono'`;
 // layout
 const R = { chat: [32, 100, 600, 948], m: [656, 100, 1232, 130], gantt: [656, 254, 1232, 306], gpu: [656, 584, 600, 464], roof: [1280, 584, 608, 464] };

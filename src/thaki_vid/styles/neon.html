@@ -8,8 +8,8 @@
 <script src="lib.js"></script>
 <script>
 const FONTS = ["700 80px 'Space Grotesk'", "500 30px 'Space Grotesk'", "400 30px 'Space Grotesk'", "600 28px 'JetBrains Mono'", "400 24px 'JetBrains Mono'", "800 40px 'JetBrains Mono'"];
-const PAL = { bg: "#0A0F0D", card: "#141A17", muted: "#1E2622", border: "#2A3530", fg: "#E8EEEB", sub: "#93A49C",
-  lime: "#D0F94A", mint: "#00D49C", g2: "#95B432", g3: "#60781D", red: "#F87171" };
+const PAL = themed("dark", { bg: "#0A0F0D", card: "#141A17", muted: "#1E2622", border: "#2A3530", fg: "#E8EEEB", sub: "#93A49C",
+  lime: "#D0F94A", mint: "#00D49C", g2: "#95B432", g3: "#60781D", red: "#F87171" });
 // default sizes per weight; callers that need another size .replace() the px value
 const HS = { 700: 80, 500: 34, 400: 30 }, MS = { 800: 40, 600: 28, 400: 24 };
 const HF = (w, s) => `${w} ${s || HS[w]}px 'Space Grotesk'`, MF = (w, s) => `${w} ${s || MS[w]}px 'JetBrains Mono'`;

@@ -4,7 +4,9 @@
   thaki-vid narrate <work> [--dry-run]      voice script.py once -> narration.m4a + timeline.json
   thaki-vid stills <work> --style neon --at 10,40
   thaki-vid render <work> --style neon [--out x.mp4] [--end 5]
-  thaki-vid build <work> [--styles ...]     every style present: MP4s + one interactive page
+  thaki-vid build <work> [--html-only]      every style present: MP4s + index.html (interactive page)
+  thaki-vid blocks [--out blocks.html]      gallery of the inference blocks
+  thaki-vid theme <work>                    copy the HUMAIN theme into a work dir to customise
   thaki-vid page <work> [--styles neon,editorial] [--out page.html]   interactive web page
   thaki-vid verify <file.mp4> <work>        frame count / size / duration against the timeline
   thaki-vid doctor                          check ffmpeg, browser, LaTeX, ElevenLabs settings
@@ -23,7 +25,21 @@ from . import STYLES, __version__
 
 PKG = Path(__file__).resolve().parent
 TEMPLATES = PKG / "templates"
-CANVAS = {"neon", "editorial", "console"}
+SPECIAL = {"whiteboard", "3b1b"}      # every other style is a canvas page <work>/<style>.html
+
+
+def _is_canvas(style: str) -> bool:
+    return style not in SPECIAL
+
+
+def _style_source(name: str) -> Path:
+    """A canvas style template: built-in, else from THAKI_VID_STYLE_PATH (os.pathsep-separated dirs), else the starter."""
+    if (PKG / "styles" / f"{name}.html").exists() and name not in ("starter",):
+        return PKG / "styles" / f"{name}.html"
+    for d in filter(None, os.getenv("THAKI_VID_STYLE_PATH", "").split(os.pathsep)):
+        if (Path(d) / f"{name}.html").exists():
+            return Path(d) / f"{name}.html"
+    return PKG / "styles" / "starter.html"
 
 
 def _load_env(work: Path | None = None):
@@ -42,12 +58,11 @@ def cmd_new(a):
     if not (work / "script.py").exists():
         shutil.copy(TEMPLATES / "script.py", work / "script.py")
     made = []
-    for style in (STYLES if a.style == "all" else [a.style]):
-        if style in CANVAS:
-            shutil.copy(PKG / "styles" / "lib.js", work / "lib.js")
+    for style in (STYLES if a.style == "all" else [s.strip() for s in a.style.split(",")]):
+        if _is_canvas(style):
             dst = work / f"{style}.html"
             if not dst.exists():
-                shutil.copy(PKG / "styles" / f"{style}.html", dst)
+                shutil.copy(_style_source(style), dst)
         elif style == "whiteboard":
             dst = work / "build_board.py"
             if not dst.exists():
@@ -76,7 +91,7 @@ def _need_timeline(work: Path):
 def cmd_stills(a):
     work = Path(a.work).resolve(); _need_timeline(work)
     times = [float(x) for x in a.at.split(",")]
-    if a.style in CANVAS:
+    if _is_canvas(a.style):
         from .render_html import stills
         print(stills(work / f"{a.style}.html", work, times))
     elif a.style == "whiteboard":
@@ -104,7 +119,7 @@ def _wb(argv):
 def cmd_render(a):
     work = Path(a.work).resolve(); _need_timeline(work)
     out = Path(a.out).resolve() if a.out else work / f"{a.style}.mp4"
-    if a.style in CANVAS:
+    if _is_canvas(a.style):
         from .render_html import render
         render(work / f"{a.style}.html", work, out, workers=a.workers, end=a.end)
     elif a.style == "whiteboard":
@@ -139,8 +154,11 @@ def verify(out: Path, work: Path) -> bool:
 
 
 def _present(work: Path) -> list[str]:
+    """Styles in the work dir: built-ins in their usual order, then custom canvas pages."""
     files = {"whiteboard": "build_board.py", "3b1b": "scenes_3b1b.py"}
-    return [s for s in STYLES if (work / files.get(s, f"{s}.html")).exists()]
+    found = [s for s in STYLES if (work / files.get(s, f"{s}.html")).exists()]
+    found += sorted(p.stem for p in work.glob("*.html") if p.stem not in found and p.stem not in ("index", "page"))
+    return found
 
 
 def cmd_build(a):
@@ -150,16 +168,16 @@ def cmd_build(a):
     if not styles:
         raise SystemExit("no style templates in the work dir (thaki-vid new <work> --style all)")
     bad = []
-    for st in styles:
+    for st in ([] if a.html_only else styles):
         print(f"== {st}", file=sys.stderr)
         r = argparse.Namespace(work=str(work), style=st, out=None, workers=a.workers, end=None, scene=None)
         cmd_render(r)
         if not verify(work / f"{st}.mp4", work):
             bad.append(st)
-    if not a.no_page:
-        from .page import build
-        build(work, styles, work / "page.html")
-    print(f"done: {', '.join(f'{s}.mp4' for s in styles)}" + ("" if a.no_page else " + page.html")
+    from .page import build
+    page_styles = [s for s in styles if s != "3b1b" or (work / "3b1b.mp4").exists()]
+    build(work, page_styles, work / "index.html", downloads=True)
+    print(f"done: {'' if a.html_only else ', '.join(f'{s}.mp4' for s in styles) + ' + '}index.html"
           + (f"  FAILED VERIFY: {bad}" if bad else ""), file=sys.stderr)
     sys.exit(1 if bad else 0)
 
@@ -168,11 +186,24 @@ def cmd_page(a):
     from .page import build
     work = Path(a.work).resolve(); _need_timeline(work)
     styles = [s.strip() for s in a.styles.split(",")] if a.styles else \
-        [s for s in ("neon", "editorial", "console", "whiteboard", "3b1b")
-         if (work / {"whiteboard": "build_board.py", "3b1b": "3b1b.mp4"}.get(s, f"{s}.html")).exists()]
+        [s for s in _present(work) if s != "3b1b" or (work / "3b1b.mp4").exists()]
     if not styles:
         raise SystemExit("no style templates in the work dir (thaki-vid new <work> --style neon)")
     build(work, styles, Path(a.out).resolve() if a.out else work / "page.html", embed_audio=not a.link_audio)
+
+
+def cmd_blocks(a):
+    from .gallery import build_gallery
+    print(build_gallery(Path(a.out).resolve(), a.mode, Path(a.work).resolve() if a.work else None))
+
+
+def cmd_theme(a):
+    work = Path(a.work).resolve(); work.mkdir(parents=True, exist_ok=True)
+    dst = work / "theme.json"
+    if dst.exists():
+        raise SystemExit(f"{dst} exists; edit it")
+    shutil.copy(PKG / "theme.json", dst)
+    print(f"{dst}  <- edit any colour; dark is used by neon/console/3b1b, light by editorial/whiteboard")
 
 
 def cmd_verify(a):
@@ -215,29 +246,34 @@ def main(argv=None):
     ap.add_argument("--version", action="version", version=__version__)
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("new", help="start a project from the templates")
-    p.add_argument("work"); p.add_argument("--style", choices=[*STYLES, "all"], default="all"); p.set_defaults(f=cmd_new)
+    p.add_argument("work"); p.add_argument("--style", default="all", help="built-in, custom name(s) comma-separated, or all"); p.set_defaults(f=cmd_new)
     p = sub.add_parser("narrate", help="voice the script (ElevenLabs, cached)")
     p.add_argument("work"); p.add_argument("--script"); p.add_argument("--dry-run", action="store_true",
                                                                        help="check the script and print the character count only")
     p.add_argument("--silent", action="store_true", help="free preview: estimated timings + a silent track, no ElevenLabs")
     p.set_defaults(f=cmd_narrate)
     p = sub.add_parser("stills", help="PNG stills at given seconds")
-    p.add_argument("work"); p.add_argument("--style", choices=STYLES, required=True); p.add_argument("--at", required=True)
+    p.add_argument("work"); p.add_argument("--style", required=True); p.add_argument("--at", required=True)
     p.set_defaults(f=cmd_stills)
     p = sub.add_parser("render", help="render the video")
-    p.add_argument("work"); p.add_argument("--style", choices=STYLES, required=True); p.add_argument("--out")
+    p.add_argument("work"); p.add_argument("--style", required=True); p.add_argument("--out")
     p.add_argument("--workers", type=int, default=max(1, min(8, (os.cpu_count() or 4) - 2)))
     p.add_argument("--end", type=float, help="stop after N seconds (quick test)")
     p.add_argument("--scene", help="3b1b only: render one scene clip")
     p.set_defaults(f=cmd_render)
-    p = sub.add_parser("build", help="render every style present + the interactive page")
-    p.add_argument("work"); p.add_argument("--styles"); p.add_argument("--no-page", action="store_true")
+    p = sub.add_parser("build", help="render every style present, then index.html (the interactive page)")
+    p.add_argument("work"); p.add_argument("--styles"); p.add_argument("--html-only", action="store_true", help="skip the MP4s, only index.html")
     p.add_argument("--workers", type=int, default=max(1, min(8, (os.cpu_count() or 4) - 2)))
     p.set_defaults(f=cmd_build)
     p = sub.add_parser("page", help="build an interactive explainer web page")
     p.add_argument("work"); p.add_argument("--styles", help="comma list; default: every style present in the work dir")
     p.add_argument("--out"); p.add_argument("--link-audio", action="store_true", help="reference narration.m4a instead of embedding it")
     p.set_defaults(f=cmd_page)
+    p = sub.add_parser("blocks", help="HTML gallery of every block (built-in + a work dir's own)")
+    p.add_argument("--out", default="blocks.html"); p.add_argument("--mode", choices=["dark", "light"], default="dark")
+    p.add_argument("--work", help="include this work dir's theme.json and blocks/*.js"); p.set_defaults(f=cmd_blocks)
+    p = sub.add_parser("theme", help="copy the default theme (HUMAIN) into a work dir to edit")
+    p.add_argument("work"); p.set_defaults(f=cmd_theme)
     p = sub.add_parser("verify", help="check a rendered file against the timeline")
     p.add_argument("file"); p.add_argument("work"); p.set_defaults(f=cmd_verify)
     p = sub.add_parser("doctor", help="check the local toolchain"); p.set_defaults(f=cmd_doctor)

@@ -9,8 +9,8 @@
 <script src="lib.js"></script>
 <script>
 const FONTS = ["800 120px Fraunces", "600 60px Fraunces", "400 40px Fraunces", "700 30px Inter", "500 28px Inter", "400 26px Inter", "700 30px 'JetBrains Mono'", "500 26px 'JetBrains Mono'"];
-const PAL = { bg: "#F5F5F5", card: "#FFFFFF", muted: "#EEEEEE", border: "#E0E0E0", ink: "#0A0F0D", sub: "#6B6B6B",
-  green: "#00795A", mint: "#00D49C", mid: "#009B72", red: "#B91C1C" };
+const PAL = themed("light", { bg: "#F5F5F5", card: "#FFFFFF", muted: "#EEEEEE", border: "#E0E0E0", ink: "#0A0F0D", sub: "#6B6B6B",
+  green: "#00795A", mint: "#00D49C", mid: "#009B72", red: "#B91C1C" });
 const SER = (w, s) => `${w} ${s}px Fraunces`, SANS = (w, s) => `${w} ${s}px Inter`, MONO = (w, s) => `${w} ${s}px 'JetBrains Mono'`;
 const RX = 1010, RW = 820;             // the infographic column
 

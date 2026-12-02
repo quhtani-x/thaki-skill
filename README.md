@@ -95,7 +95,17 @@ SCENES = [
   voice spells them.
 - Narration is cached by text hash in `<work>/tts`: rerunning with unchanged scenes is free.
 
-## Any topic
+## Scope, blocks and extending
+
+Built for the four *Learn Inference* lessons (`TOPICS.md`): a library of LLM-inference diagram
+blocks — tokens, softmax, matmul, KV cache, GPU memory, batching, roofline, benchmarks,
+quantization, speculative decoding, prefix caching, parallelism, other model types,
+autoscaling, rollouts. `thaki-vid blocks` opens a live gallery. Everything is open for
+extension (`CONTRIBUTING.md`): your own blocks (`<work>/blocks/*.js`), images (`<work>/assets/`),
+colours (`thaki-vid theme <work>`, HUMAIN by default), new styles (`thaki-vid new <work> --style
+mine`) and new skills (`skills/_template`). `thaki-vid build <work>` always ends in `index.html`.
+
+## Any topic within that scope
 
 The templates contain one worked example; every new topic gets its own scene content (the
 pipeline, timing, renderers and page are topic-agnostic). `skills/thaki-skill` explains what to
@@ -129,6 +139,9 @@ src/thaki_vid/
   elevenlabs.py     minimal client (with-timestamps endpoints)
   render_html.py    canvas styles -> MP4 (parallel headless Chrome capture)
   page.py           interactive explainer web page (live styles + narration)
+  compose.py        inlines theme + runtime + blocks + your blocks/assets into a style
+  styles/blocks.js  the LLM-inference block library;  gallery.py  `thaki-vid blocks`
+  theme.json        HUMAIN palette (default)
   styles/           lib.js runtime + neon / editorial / console templates
   whiteboard/       board.html, renderer, HUMAIN theme, vendored KaTeX (MIT)
   templates/        script.py, whiteboard_build.py, scenes_3b1b.py

@@ -36,7 +36,7 @@ def test_bad_cue_is_refused(tmp_path):
 def test_new_creates_every_template(tmp_path):
     cli.main(["new", str(tmp_path / "w"), "--style", "all"])
     names = {p.name for p in (tmp_path / "w").iterdir()}
-    assert {"script.py", "lib.js", "neon.html", "editorial.html", "console.html", "build_board.py", "scenes_3b1b.py"} <= names
+    assert {"script.py", "neon.html", "editorial.html", "console.html", "build_board.py", "scenes_3b1b.py"} <= names
     assert len(STYLES) == 5
 
 
@@ -93,3 +93,36 @@ def test_silent_narration_and_markers(tmp_path):
     assert tl["silent"] and tl["total"] > 60 and all(s["cues"] for s in tl["scenes"])
     src = (w / "build_board.py").read_text()       # splice markers must appear exactly once
     assert src.count("# ---- s01") == 1 and src.count("# ---- write the job dir") == 1
+
+
+def test_custom_style_blocks_assets_and_index(tmp_path):
+    w = _fake_work(tmp_path)
+    cli.main(["new", str(w), "--style", "mystyle"])
+    assert 'themed("dark"' in (w / "mystyle.html").read_text()            # starter template
+    (w / "blocks").mkdir(); (w / "blocks" / "x.js").write_text("B.x = (c, t, o) => {};")
+    (w / "assets").mkdir(); (w / "assets" / "dot.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    from thaki_vid.compose import compose
+    doc = compose(w, "mystyle")
+    assert "B.x = " in doc and "B.kvCache" in doc and '"dot": "data:image/png' in doc and "#D0F94A" in doc
+    try:
+        cli.main(["build", str(w), "--html-only", "--styles", "mystyle,neon"])
+    except SystemExit as e:
+        assert e.code in (0, None)
+    assert "Mystyle" in (w / "index.html").read_text()
+
+
+def test_theme_override(tmp_path):
+    w = tmp_path / "w"; w.mkdir()
+    (w / "theme.json").write_text('{"dark": {"primary": "#FF00AA"}}')
+    from thaki_vid import theme
+    th = theme.load(w)
+    assert th["dark"]["primary"] == "#FF00AA" and th["light"]["primary"] == "#00795A"
+
+
+def test_gallery_lists_every_block(tmp_path):
+    from thaki_vid.gallery import DEMOS, build_gallery
+    src = (PKG / "styles" / "blocks.js").read_text()
+    import re as _re
+    names = set(_re.findall(r"^B\.(\w+) = ", src, _re.M))
+    assert names == {d[0] for d in DEMOS}
+    assert "B.tokens" in build_gallery(tmp_path / "g.html").read_text()

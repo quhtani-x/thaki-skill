@@ -1,11 +1,14 @@
 ---
 name: thaki-skill
-description: End-to-end explainer production with thaki-vid. From a topic, notes, a book chapter or a PDF, write a narrated script, voice it once with ElevenLabs, and produce every requested style (whiteboard, 3Blue1Brown-style Manim, neon, editorial, live console) as a verified 1080p MP4 plus an interactive explainer web page (live animations, step-through, clickable transcript, style switcher) and optional per-style pages. Use whenever asked to make an explainer video, an animated lesson, an interactive explainer page, or "do the thaki thing" for a topic.
+description: End-to-end explainer production with thaki-vid for the Learn Inference lessons (how a token is made; the hardware and software; making it fast; other models and production). From a topic or its source chapters, write a narrated script, voice it once with ElevenLabs, and produce every requested style (whiteboard, 3Blue1Brown-style Manim, neon, editorial, live console) as a verified 1080p MP4 plus an interactive explainer web page (live animations, step-through, clickable transcript, style switcher) and optional per-style pages. Use whenever asked to make an explainer video, an animated lesson, an interactive explainer page, or "do the thaki thing" for a topic.
 ---
 
 # thaki-skill — topic in, videos + interactive pages out
 
-This is the entry point. The per-style authoring guides are the sibling skills
+This is the entry point. **Scope:** the four Learn Inference topics in `TOPICS.md` (LLM inference:
+tokens, matrices, GPUs, serving). `TOPICS.md` maps every thing to animate to a ready block;
+`thaki-vid blocks` shows them all live. Anything a lesson needs that no block draws, write as a
+free-form block in `<work>/blocks/*.js` (CONTRIBUTING.md) — same theme, same timing. The per-style authoring guides are the sibling skills
 `explainer-whiteboard`, `explainer-3b1b`, `explainer-neon`, `explainer-editorial`,
 `explainer-console`, and `explainer-page` for the web page — open the ones you use.
 
@@ -59,15 +62,21 @@ scene unchanged, and never bend a new topic to fit the example's diagrams.
 (Draft with `--silent` first, see above.) Cached per scene by text hash: editing one scene re-voices only that scene.
 
 ## 4. Visuals — one template per style
+Build scenes from the inference blocks first (`B.tokens`, `B.matmul`, `B.kvCache`, `B.gpu`,
+`B.batching`, `B.roofline`, `B.quantize`, `B.speculative`, `B.prefixCache`, `B.parallel`,
+`B.modality`, `B.autoscale`, `B.rollout`, …; table in `TOPICS.md`), then add free-form drawing or
+your own blocks where a lesson needs more. A new look: `thaki-vid new <work> --style <name>`
+starts a custom style from the starter. Colours: HUMAIN unless `<work>/theme.json` (`thaki-vid theme`).
 For each style, rewrite the scene content of its template following that style's skill:
 `<work>/build_board.py` (whiteboard), `scenes_3b1b.py` (3b1b), `neon.html`, `editorial.html`,
 `console.html`. Iterate with stills (`thaki-vid stills <work> --style X --at 10,40,…`, one per
 scene at its busiest moment; 3b1b: `thaki-vid render <work> --style 3b1b --scene s03`) and look
 at them before rendering. Fix every overlap, clipped label and empty stretch you see.
 
-## 5. Produce — `thaki-vid build <work>`
+## 5. Produce — `thaki-vid build <work>` → `<work>/index.html`
 Renders every style present to `<work>/<style>.mp4`, verifies each (1920×1080, 30 fps, frame count
-= narration length, audio present), and builds `<work>/page.html` with all of them.
+= narration length, audio present), and ends with `<work>/index.html`: the interactive page with
+every style and download links. `--html-only` skips the MP4s (the page runs the styles live).
 - One page per style: `thaki-vid page <work> --styles neon --out <work>/page-neon.html`.
 - 3b1b `DRIFT [...]` lines mean an animation started late; shorten run_times before that cue and
   re-render that scene (`--scene sNN`), then `thaki-vid build <work> --styles 3b1b`.
@@ -84,5 +93,6 @@ Renders every style present to `<work>/<style>.mp4`, verifies each (1920×1080, 
 ```
 <work>/script.py  timeline.json  narration.m4a     the shared narration
 <work>/{whiteboard,3b1b,neon,editorial,console}.mp4
-<work>/page.html  [page-<style>.html]              interactive pages (3b1b needs 3b1b.mp4 beside it)
+<work>/index.html  [page-<style>.html]             the interactive page (3b1b needs 3b1b.mp4 beside it)
+<work>/blocks/*.js  assets/*  theme.json          your own blocks, images, colours (optional)
 ```

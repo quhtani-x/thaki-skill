@@ -5,6 +5,21 @@
 // SCENES = {s01:(ctx,t,S)=>..., ...} where S is the scene row (start, dur, cues, words).
 // Scenes are drawn on their own layer and cross-faded at every boundary.
 const W = 1920, H = 1080;
+// ---- theme: HUMAIN unless <work>/theme.json overrides it --------------------------------
+const THEME = window.THAKI_THEME || null;
+const ALIAS = { lime: "primary", green: "primary", mint: "accent", ink: "fg", red: "error", onp: "onPrimary", g2: "glow2", g3: "glow3", mid: "glow2" };
+// a style's palette with every key the theme defines replaced by the theme's value
+function themed(mode, pal) {
+  const t = THEME && THEME[mode]; if (!t) return pal;
+  const out = {}; for (const k in pal) { const tk = ALIAS[k] || k; out[k] = t[tk] || pal[k]; } return out;
+}
+// ---- images from <work>/assets, preloaded so every frame is deterministic ----------------
+const IMG = {};
+async function loadAssets() {
+  const a = window.THAKI_ASSETS || {};
+  await Promise.all(Object.entries(a).map(([k, src]) => new Promise(res => { const im = new Image(); im.onload = () => { IMG[k] = im; res(); }; im.onerror = res; im.src = src; })));
+}
+function img(c, name, x, y, w, h, alpha = 1) { const im = IMG[name]; if (!im || alpha <= 0) return; c.save(); c.globalAlpha *= alpha; c.drawImage(im, x, y, w, h); c.restore(); }
 let TL = null, SC = [];
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -71,11 +86,13 @@ function mix(h1, h2, f) { const a = parseInt(h1.slice(1), 16), b = parseInt(h2.s
 let cv, cx, layers = [];
 window.init = async function (tl) {
   TL = tl; SC = tl.scenes;
-  await Promise.all((typeof FONTS !== "undefined" ? FONTS : []).map(f => document.fonts.load(f)));
+  const fonts = (typeof FONTS !== "undefined" ? FONTS : []).concat(typeof BLOCK_FONTS !== "undefined" ? BLOCK_FONTS : []);
+  await Promise.all(fonts.map(f => document.fonts.load(f)));
+  await loadAssets();
   cv = document.getElementById("c"); cv.width = W; cv.height = H; cx = cv.getContext("2d");
   layers = [0, 1].map(() => { const o = document.createElement("canvas"); o.width = W; o.height = H; return o; });
   // warm every face on a canvas so the first captured frame never paints a fallback font
-  const wc = layers[0].getContext("2d"); (typeof FONTS !== "undefined" ? FONTS : []).forEach(f => { wc.font = f; wc.fillText("Warm 0123 xyz", 10, 100); });
+  const wc = layers[0].getContext("2d"); fonts.forEach(f => { wc.font = f; wc.fillText("Warm 0123 xyz", 10, 100); });
   await new Promise(r => setTimeout(r, 300)); wc.clearRect(0, 0, W, H);
   if (window.setup) window.setup();
   return { total: tl.total, scenes: SC.length };
@@ -94,7 +111,7 @@ window.setTime = function (t) {
     const fout = i === SC.length - 1 ? 1 : clamp(((S.start + S.dur + XF) - t) / (2 * XF));
     const alpha = Ez.inOut(Math.min(fin, fout)); if (alpha <= 0) return;
     const L = layers[k], c = L.getContext("2d"); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.clearRect(0, 0, W, H);
-    const f = SCENES[S.id]; if (f) f(c, t, S);
+    const f = SCENES[S.id] || SCENES._default; if (f) f(c, t, S);   // _default: any scene without its own function
     cx.globalAlpha = alpha; cx.drawImage(L, 0, 0); cx.globalAlpha = 1;
   });
   if (window.overlay) overlay(cx, t);
